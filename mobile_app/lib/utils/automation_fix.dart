@@ -39,3 +39,18 @@ Map<String, dynamic> fixUpdate(Map<String, dynamic>? fix) => {
         if (fixLabels.containsKey(e.key)) e.key: e.value,
       'aiRecommended': true,
     };
+
+// A stored value in the form the server compares (pickFixFields): lists for schedules, booleans for
+// the switches, null for unset.
+Object? _norm(String f, Object? v) =>
+    f.endsWith('Schedule') ? scheduleList(v) : f.startsWith('auto') ? v == true : v;
+
+bool _same(Object? a, Object? b) => a is List && b is List
+    ? a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x)
+    : a == b;
+
+/// True when the zone's saved settings differ from the ones the AI checked its fixes against (the
+/// response's `basis`): someone changed them since, so the fix may no longer be valid. No basis: false.
+/// Web: settingsChanged in client/src/lib/automationFix.js.
+bool settingsChanged(Map<String, dynamic>? basis, Map<String, dynamic>? current) =>
+    basis != null && fixLabels.keys.any((f) => !_same(_norm(f, basis[f]), _norm(f, current?[f])));

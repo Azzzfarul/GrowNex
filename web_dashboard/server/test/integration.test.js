@@ -541,6 +541,10 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await sleep(500)
     assert.equal(commandsFor('ESP32-Q2', t0).filter(c => c.state.irrigationState).length, 0)
     assert.equal(!!(await docData('devices/ESP32-Q2')).irrigationActive, false)
+    // The run's auto-off still fires a second later (off is always allowed). Wait for it here, or it
+    // lands in a later test that counts commands (the restart test saw it as a startup publish).
+    await waitFor(async () => commandsFor('ESP32-Q2', t0).length > 0, "the run's auto-off")
+    assert.ok(commandsFor('ESP32-Q2', t0).every(c => !c.state.irrigationState), 'only ever off')
     await db.doc(`automationConfig/${zoneRef.id}`).delete()
   })
 

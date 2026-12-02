@@ -122,7 +122,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
     final species = _speciesCtrl.text.trim();
     if (species.length < 3) return;
     final seq = ++_suggestSeq;
-    setState(() => _aiLoading = true);
+    setState(() { _aiLoading = true; _aiReason = null; });
     try {
       final res = await const AiSummaryService().fetchPlantProfile({
         'species': species,
@@ -236,7 +236,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
             TextFormField(
               controller: _speciesCtrl,
               decoration: const InputDecoration(labelText: 'Species', hintText: 'e.g. basil'),
-              onChanged: (_) => setState(() { _aiSource = ''; _aiCommonName = null; _suggestSeq++; _aiLoading = false; }),
+              onChanged: (_) => setState(() { _aiSource = ''; _aiReason = null; _aiCommonName = null; _suggestSeq++; _aiLoading = false; }),
               validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter the plant species' : null,
             ),
             const SizedBox(height: 10),

@@ -29,7 +29,9 @@ class AiSummaryResult {
   final Map<String, String>? summaries; // keyed by aiSummaryKinds
   final List<Advice> advice;
   final String? reason; // 'limit' | 'disabled' | 'error' when source is 'fallback'
-  const AiSummaryResult(this.source, this.summaries, this.advice, {this.reason});
+  /// The automation settings the fixes were checked against; a fix is only applied while they still hold.
+  final Map<String, dynamic>? basis;
+  const AiSummaryResult(this.source, this.summaries, this.advice, {this.reason, this.basis});
 
   bool get isAi => (source == 'ai' || source == 'cache') && summaries != null;
 
@@ -157,7 +159,8 @@ class AiSummaryService {
           .where((a) => a.problem.isNotEmpty)
           .toList();
       return AiSummaryResult((data['source'] ?? 'fallback').toString(), summaries, advice,
-          reason: data['reason'] as String?);
+          reason: data['reason'] as String?,
+          basis: data['basis'] is Map ? (data['basis'] as Map).map((k, v) => MapEntry(k.toString(), v)) : null);
     } catch (_) {
       return AiSummaryResult.empty;
     }

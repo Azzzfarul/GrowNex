@@ -13,7 +13,7 @@ import Dialog from '../components/ui/Dialog'
 import AiQuotaNote from '../components/AiQuotaNote'
 import { useAuth } from '../context/AuthContext'
 import { fetchAiSummary, aiFallbackMessage } from '../lib/aiSummary'
-import { fixRows, fixUpdate } from '../lib/automationFix'
+import { fixRows, fixUpdate, settingsChanged } from '../lib/automationFix'
 import { compliancePercent, plantHealth, plantHealthSummary } from '../lib/plantHealth'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -176,6 +176,8 @@ export default function AnalyticsPage() {
     loadSeq.current++
     setLoadingReadings(true)
     setAiSummaries({})  // don't show the previous zone's AI text while loading
+    setLoadedFor(null)  // nothing to analyse until this selection loads (a failed load leaves it null)
+    setFixing(null)     // a fix confirmation belongs to the previous selection
 
     const cutoff = new Date()
     if (timeRange === 'today') cutoff.setHours(cutoff.getHours() - 24)
@@ -206,9 +208,10 @@ export default function AnalyticsPage() {
   }, [zoneIdsKey, selectedZoneId, timeRange]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The AI request for what's loaded (`loadedFor`, so a zone's ID never goes with another's readings),
-  // or null when there's nothing for the AI to look at (All zones).
+  // or null when there's nothing for the AI to look at (All zones, or the selection hasn't loaded).
   function aiPayload() {
     if (!loadedFor || loadedFor.zoneId === 'all') return null
+    if (loadedFor.zoneId !== selectedZoneId || loadedFor.timeRange !== timeRange) return null
     const { zoneId, timeRange } = loadedFor
     const zone = zones.find(z => z.id === zoneId)
     if (!zone) return null
@@ -275,22 +278,40 @@ export default function AnalyticsPage() {
   }
 
   // "Fix with AI": show current → new from the zone's saved automation, write it once confirmed.
+  // The fix stays bound to the zone it was made for, and is only written while that zone's settings
+  // are still the ones the AI checked it against (`basis`): checked on opening and again on Apply.
+  const SETTINGS_CHANGED = "This zone's automation settings changed after this analysis. Get a new AI analysis before applying a fix."
+  const readConfig = async (zoneId) => {
+    const snap = await getDoc(doc(db, 'automationConfig', zoneId))
+    return snap.exists() ? snap.data() : null
+  }
+
   async function openFix(index, advice) {
+    const zoneId = loadedFor?.zoneId, seq = loadSeq.current, basis = aiSummaries.basis
+    if (!zoneId) return
     setFixError(null)
     try {
-      const snap = await getDoc(doc(db, 'automationConfig', loadedFor.zoneId))
-      setFixing({ index, advice, current: snap.exists() ? snap.data() : null })
+      const current = await readConfig(zoneId)
+      if (seq !== loadSeq.current) return   // the user picked another zone or range meanwhile
+      if (settingsChanged(basis, current)) return setAiError(SETTINGS_CHANGED)
+      setFixing({ zoneId, seq, basis, index, advice, current })
     } catch (e) {
       console.error('Loading automation failed:', e)
-      setAiError("Couldn't load this zone's automation settings. Try again.")
+      if (seq === loadSeq.current) setAiError("Couldn't load this zone's automation settings. Try again.")
     }
   }
 
   async function applyFix() {
+    const f = fixing
+    if (!f || f.seq !== loadSeq.current) return setFixing(null)
     setFixBusy(true); setFixError(null)
     try {
-      await setDoc(doc(db, 'automationConfig', loadedFor.zoneId), fixUpdate(fixing.advice.fix), { merge: true })
-      setApplied(a => [...a, fixing.index])
+      if (settingsChanged(f.basis, await readConfig(f.zoneId))) {
+        setFixing(null)
+        return setAiError(SETTINGS_CHANGED)
+      }
+      await setDoc(doc(db, 'automationConfig', f.zoneId), fixUpdate(f.advice.fix), { merge: true })
+      if (f.seq === loadSeq.current) setApplied(a => [...a, f.index])
       setFixing(null)
     } catch (e) {
       console.error('Applying the fix failed:', e)

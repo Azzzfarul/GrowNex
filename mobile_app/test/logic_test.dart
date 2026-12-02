@@ -378,4 +378,18 @@ void moreTests() {
       'wateringThreshold': 40, 'wateringSchedule': ['07:00', '17:00'], 'autoLightingEnabled': true, 'aiRecommended': true,
     });
   });
+
+  test('settingsChanged spots settings saved after the AI checked its fix', () {
+    final basis = {
+      'autoWateringEnabled': true, 'wateringThreshold': 40, 'wateringSchedule': ['07:00'], 'wateringDuration': 300,
+      'autoLightingEnabled': false, 'lightingSchedule': <String>[], 'autoFertilizingEnabled': false,
+      'fertilizingSchedule': <String>[], 'fertilizingDuration': null,
+    };
+    final saved = {'autoWateringEnabled': true, 'wateringThreshold': 40, 'wateringSchedule': '07:00', 'wateringDuration': 300, 'aiRecommended': true};
+    expect(settingsChanged(basis, saved), isFalse, reason: 'a legacy single string and missing fields match');
+    expect(settingsChanged(basis, {...saved, 'wateringSchedule': ['07:00', '07:05']}), isTrue);
+    expect(settingsChanged(basis, {...saved, 'wateringDuration': 60}), isTrue);
+    expect(settingsChanged(basis, null), isTrue, reason: 'the config was deleted');
+    expect(settingsChanged(null, saved), isFalse, reason: 'no basis to compare with');
+  });
 }

@@ -54,9 +54,10 @@ function round1(arr) {
 
 // ── POST /api/ai/analytics-summary ──────────────────────────────────────────
 // Body: { zoneId, timeRange, labels, series, prefs, latest, plants, ruleResults, cacheOnly? }
-// Returns: { source: 'ai'|'cache'|'fallback'|'none', summaries: {...}|null, advice: [], reason?, remaining? }
+// Returns: { source: 'ai'|'cache'|'fallback'|'none', summaries: {...}|null, advice: [], basis?, reason?, remaining? }
 // advice: [{ severity, problem, detail, steps[], fix: {automation fields}|null }]. A fix is only a
-// suggestion: the client shows it and writes automationConfig after the user confirms.
+// suggestion: the client shows it and writes automationConfig after the user confirms, and only while
+// the zone's settings still equal `basis` (the ones the fixes were checked against).
 // cacheOnly: answer from the cache or with source 'none'; never calls the model or uses the quota
 // (the apps show a saved AI analysis on load, and ask for a new one only on a button press).
 router.post('/analytics-summary', verifyToken, async (req, res) => {
@@ -86,13 +87,16 @@ router.post('/analytics-summary', verifyToken, async (req, res) => {
       return res.json({ source: 'fallback', ...empty })
     }
 
-    // The automation the fixes start from. Part of the cache key, so a fix that was applied (or any
-    // other settings change) gets a fresh analysis instead of the same advice again.
-    const automation = await loadAutomationContext(db, zone)
+    // What the fixes are checked against: the automation settings and the plants' care needs. Both are
+    // part of the cache key, so an applied fix, a settings change or a plant edit gets a fresh analysis
+    // instead of advice checked against the old setup.
+    const [automation, plants] = await Promise.all([loadAutomationContext(db, zone), loadPlants(db, zoneId)])
+    const basis = pickFixFields(automation.current)
     const inputHash = createHash('sha256')
       .update(JSON.stringify({
         v: SUMMARY_V, series, prefs: body.prefs ?? null, latest: body.latest ?? null, timeRange, model: MODEL,
-        automation: { ...automation, current: automation.current ? pickFixFields(automation.current) : null },
+        automation: { ...automation, current: basis },
+        plants: plants.map(p => [p.preferredMoistureMin ?? null, p.preferredMoistureMax ?? null, p.preferredLightCondition ?? null]),
       }))
       .digest('hex')
 
@@ -113,8 +117,7 @@ router.post('/analytics-summary', verifyToken, async (req, res) => {
 
     try {
       const { system, user } = buildSummaryMessages({ ...body, series, zoneName: zone.data().zoneName, automation })
-      const plants = await loadPlants(db, zoneId)
-      const payload = validateSummary(await chatJson({ system, user, maxTokens: 1400 }), { ...automation, plants })
+      const payload = { ...validateSummary(await chatJson({ system, user, maxTokens: 1400 }), { ...automation, plants }), basis }
       await cacheRef.set({ inputHash, generatedAt: Date.now(), payload })
       return res.json({ source: 'ai', remaining: quota.remaining, ...payload })
     } catch (aiErr) {

@@ -167,21 +167,40 @@ const SCHEDULE_FIELDS = ['wateringSchedule', 'lightingSchedule', 'fertilizingSch
 // The config's values in the plan's form: lists for schedules (older configs hold one string), null for unset.
 export function pickFixFields(cfg) {
   return Object.fromEntries(FIX_FIELDS.map(f => [f,
-    SCHEDULE_FIELDS.includes(f) ? [].concat(cfg?.[f] ?? []) : f.startsWith('auto') ? !!cfg?.[f] : cfg?.[f] ?? null]))
+    SCHEDULE_FIELDS.includes(f) ? (Array.isArray(cfg?.[f]) ? cfg[f] : cfg?.[f] ? [cfg[f]] : []) : f.startsWith('auto') ? !!cfg?.[f] : cfg?.[f] ?? null]))
 }
 
+// What an automation needs stored before switching it on does anything.
+const COMPANION = {
+  autoWateringEnabled: 'wateringThreshold',
+  autoLightingEnabled: 'lightingSchedule',
+  autoFertilizingEnabled: 'fertilizingSchedule',
+}
+const empty = v => v == null || (Array.isArray(v) && !v.length)
+
 // Checks a model-proposed fix against the same rules as an automation plan (validatePlan), applied to
-// the current config with the fix merged in. Returns only the proposed fields that end up different
-// from the current config, or null when nothing would change. ctx: { current, hasLight, hasFert, plants, zoneType }
+// the current config with the fix merged in. Returns the fields to write, or null when nothing would
+// change: the proposed fields that end up different from the current config, plus what the fix makes
+// necessary, so the saved config is the validated one:
+// - corrections the fix causes elsewhere (a longer duration drops a watering time that now overlaps),
+//   found by comparing with the plan for the current config alone;
+// - the setting an automation it switches on needs (auto lighting with no light schedule stored).
+// ctx: { current, hasLight, hasFert, plants, zoneType }
 export function validateFix(fix, { current, ...ctx }) {
   if (!fix || typeof fix !== 'object' || Array.isArray(fix)) return null
   const proposed = FIX_FIELDS.filter(f => f in fix)
   if (!proposed.length) return null
   const cur = pickFixFields(current)
   const { plan } = validatePlan({ plan: { ...cur, ...Object.fromEntries(proposed.map(f => [f, fix[f]])) } }, ctx)
+  const { plan: base } = validatePlan({ plan: cur }, ctx)
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const changes = {}
-  for (const f of proposed) {
-    if (JSON.stringify(plan[f]) !== JSON.stringify(cur[f])) changes[f] = plan[f]
+  for (const f of FIX_FIELDS) {
+    if (same(plan[f], cur[f])) continue
+    if (proposed.includes(f) || !same(plan[f], base[f])) changes[f] = plan[f]
+  }
+  for (const [flag, need] of Object.entries(COMPANION)) {
+    if (changes[flag] === true && empty(cur[need]) && !empty(plan[need])) changes[need] = plan[need]
   }
   return Object.keys(changes).length ? changes : null
 }

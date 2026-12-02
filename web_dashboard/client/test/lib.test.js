@@ -6,7 +6,7 @@ import { zoneBucket, metricStats, formatMetricStats, flattenDailyStats, buildCha
 import { plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/plantHealth.js'
 import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule } from '../src/lib/schedules.js'
-import { fixRows, fixUpdate } from '../src/lib/automationFix.js'
+import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const reading = (ms, temperature) => ({ timestamp: new Date(ms), temperature })
@@ -300,4 +300,15 @@ test('fixRows shows current → new, and fixUpdate writes only automation fields
   ])
   assert.deepEqual(fixRows({ wateringDuration: 600 }, null), [['Watering duration', '—', '600 s']])
   assert.deepEqual(fixUpdate(fix), { wateringThreshold: 40, wateringSchedule: ['07:00', '17:00'], autoLightingEnabled: true, aiRecommended: true })
+})
+
+test('settingsChanged spots settings saved after the AI checked its fix', () => {
+  const basis = { autoWateringEnabled: true, wateringThreshold: 40, wateringSchedule: ['07:00'], wateringDuration: 300,
+    autoLightingEnabled: false, lightingSchedule: [], autoFertilizingEnabled: false, fertilizingSchedule: [], fertilizingDuration: null }
+  const saved = { autoWateringEnabled: true, wateringThreshold: 40, wateringSchedule: '07:00', wateringDuration: 300, aiRecommended: true }
+  assert.equal(settingsChanged(basis, saved), false, 'a legacy single string and missing fields match')
+  assert.equal(settingsChanged(basis, { ...saved, wateringSchedule: ['07:00', '07:05'] }), true)
+  assert.equal(settingsChanged(basis, { ...saved, wateringDuration: 60 }), true)
+  assert.equal(settingsChanged(basis, null), true, 'the config was deleted')
+  assert.equal(settingsChanged(undefined, saved), false, 'no basis to compare with')
 })

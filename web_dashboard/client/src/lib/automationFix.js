@@ -32,3 +32,12 @@ export const fixUpdate = (fix) => ({
   ...Object.fromEntries(Object.entries(fix ?? {}).filter(([f]) => f in FIX_LABELS)),
   aiRecommended: true,
 })
+
+// A stored value in the form the server compares (pickFixFields): lists for schedules, booleans for
+// the switches, null for unset.
+const norm = (f, v) => (f.endsWith('Schedule') ? scheduleList(v) : f.startsWith('auto') ? !!v : v ?? null)
+
+// True when the zone's saved settings differ from the ones the AI checked its fixes against (the
+// response's `basis`): someone changed them since, so the fix may no longer be valid. No basis: false.
+export const settingsChanged = (basis, current) =>
+  !!basis && Object.keys(FIX_LABELS).some(f => JSON.stringify(norm(f, basis[f])) !== JSON.stringify(norm(f, current?.[f])))

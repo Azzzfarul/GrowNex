@@ -209,10 +209,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   /// "Fix with AI": shows current → new from the zone's saved automation, writes it once confirmed.
+  /// The fix stays bound to the zone it was made for, and is only written while that zone's settings
+  /// are still the ones the AI checked it against (`basis`): checked on opening and again on Apply.
   Future<void> _openFix(int index, Advice advice) async {
     final zoneId = _selectedZoneId;
+    final seq = _fetchSeq;
+    final basis = _ai?.basis;
     final ref = _db.collection('automationConfig').doc(zoneId);
     final messenger = ScaffoldMessenger.of(context);
+    const changedMsg = SnackBar(content: Text(
+        "This zone's automation settings changed after this analysis. Get a new AI analysis before applying a fix."));
     Map<String, dynamic>? current;
     try {
       current = (await ref.get()).data();
@@ -221,7 +227,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       messenger.showSnackBar(const SnackBar(content: Text("Couldn't load this zone's automation settings. Try again.")));
       return;
     }
-    if (!mounted || zoneId != _selectedZoneId) return;
+    if (!mounted || seq != _fetchSeq) return;
+    if (settingsChanged(basis, current)) {
+      messenger.showSnackBar(changedMsg);
+      return;
+    }
     final rows = fixRows(advice.fix, current);
     final ok = await showDialog<bool>(
       context: context,
@@ -266,10 +276,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         );
       },
     );
-    if (ok != true) return;
+    if (ok != true || !mounted || seq != _fetchSeq) return;
     try {
+      if (settingsChanged(basis, (await ref.get()).data())) {
+        messenger.showSnackBar(changedMsg);
+        return;
+      }
       await ref.set(fixUpdate(advice.fix), SetOptions(merge: true));
-      if (mounted && zoneId == _selectedZoneId) setState(() => _applied = {..._applied, index});
+      if (mounted && seq == _fetchSeq) setState(() => _applied = {..._applied, index});
     } catch (e) {
       debugPrint('Applying the fix failed: $e');
       messenger.showSnackBar(const SnackBar(content: Text("Couldn't save the change. Check your connection and try again.")));

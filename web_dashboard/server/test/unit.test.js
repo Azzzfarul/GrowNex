@@ -220,6 +220,22 @@ test('validateFix keeps only real, safe changes to the automation', () => {
   assert.equal(validateFix(['wateringThreshold'], ctx), null)
 })
 
+test('validateFix carries the corrections a fix causes, so the saved config stays valid', () => {
+  const base = { hasLight: true, hasFert: false, plants, zoneType: 'indoor' }
+  // A longer run makes 07:05 overlap the 07:00 one: the schedule correction comes with it
+  const water = { ...base, current: { autoWateringEnabled: true, wateringThreshold: 40, wateringSchedule: ['07:00', '07:05'], wateringDuration: 60, lightingSchedule: ['06:00–20:00'] } }
+  assert.deepEqual(validateFix({ wateringDuration: 600 }, water), { wateringDuration: 600, wateringSchedule: ['07:00'] })
+  // ...but not when the existing times are far enough apart
+  const spaced = { ...water, current: { ...water.current, wateringSchedule: ['07:00', '17:00'] } }
+  assert.deepEqual(validateFix({ wateringDuration: 600 }, spaced), { wateringDuration: 600 })
+  // Switching auto lighting on with no light schedule stored brings the validated window along
+  const dark = { ...base, current: { autoLightingEnabled: false, lightingSchedule: [] } }
+  assert.deepEqual(validateFix({ autoLightingEnabled: true }, dark), { autoLightingEnabled: true, lightingSchedule: ['06:00–20:00'] })
+  // ...and a stored schedule is left as it is
+  const lit = { ...base, current: { autoLightingEnabled: false, lightingSchedule: ['07:00–21:00'] } }
+  assert.deepEqual(validateFix({ autoLightingEnabled: true }, lit), { autoLightingEnabled: true })
+})
+
 test('validatePlantProfile clamps ranges and rejects unusable output', () => {
   assert.throws(() => validatePlantProfile({ commonName: 'x' }))
   const { profile } = validatePlantProfile({
