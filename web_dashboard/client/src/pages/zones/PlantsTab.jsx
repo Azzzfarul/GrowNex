@@ -10,7 +10,8 @@ import TextField from '../../components/ui/TextField'
 import Dialog, { Sheet } from '../../components/ui/Dialog'
 import Loading from '../../components/ui/Loading'
 import { useAuth } from '../../context/AuthContext'
-import { fetchPlantProfile, identifyPlant } from '../../lib/aiSummary'
+import { fetchPlantProfile, identifyPlant, aiFallbackMessage } from '../../lib/aiSummary'
+import AiQuotaNote from '../../components/AiQuotaNote'
 import { zoneFitHint } from '../../lib/zoneFit'
 import { plantHealth, plantHealthSummary } from '../../lib/plantHealth'
 import { scoreBadge, plantStatus } from '../../lib/analytics'
@@ -97,6 +98,7 @@ function AddPlantModal({ zone, onClose }) {
 
   // The one line under the species tools: the latest result, or how to use them
   function speciesHelper() {
+    if (aiMeta?.reason === 'limit') return <span className="text-error">{aiFallbackMessage('limit')} Enter the conditions manually.</span>
     if (aiMeta?.source === 'fallback' || aiMeta?.source === 'error') return 'Couldn’t fetch suggestions. Enter the conditions manually.'
     if (aiMeta) return <>
       {aiMeta.commonName && <>Interpreted as <span className="font-medium text-on-surface">{aiMeta.commonName}</span>. </>}
@@ -142,7 +144,7 @@ function AddPlantModal({ zone, onClose }) {
     setAiLoading(true)
     setAiMeta(null)
     try {
-      const { source, profile } = await fetchPlantProfile(await user.getIdToken(), {
+      const { source, reason, profile } = await fetchPlantProfile(await user.getIdToken(), {
         species: sp.trim(),
         zoneType: zone.zoneType ?? 'indoor',
       })
@@ -159,7 +161,7 @@ function AddPlantModal({ zone, onClose }) {
           careNotes: profile.careNotes ?? null,
         })
       } else {
-        setAiMeta({ source: 'fallback' })
+        setAiMeta({ source: 'fallback', reason })
       }
     } finally {
       if (seq === suggestSeq.current) setAiLoading(false)
@@ -256,6 +258,10 @@ function AddPlantModal({ zone, onClose }) {
                 <Icon name="auto_awesome" />{aiLoading ? 'Thinking…' : 'Suggest'}
               </button>
             </div>
+            <p className="flex flex-wrap gap-x-3 -mt-1">
+              <AiQuotaNote kind="identify" prefix="Identify: " className="!text-label-sm" />
+              <AiQuotaNote kind="profile" prefix="Suggest: " className="!text-label-sm" />
+            </p>
             {idResult?.results?.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {idResult.results.map((m) => (

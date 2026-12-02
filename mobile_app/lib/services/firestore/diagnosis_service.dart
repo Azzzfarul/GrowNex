@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../config.dart';
 import '../../models/plant_diagnosis_model.dart';
 import '../../utils/plant_diagnosis.dart';
+import '../ai_summary_service.dart';
 import '../photo_service.dart';
 
 /// Runs and deletes image diagnoses. The photo goes straight to Storage under a new doc ID, then
@@ -56,6 +57,7 @@ class DiagnosisService {
       if (res.statusCode == 400) return diagnosisError('image');  // the server removed the photo
       if (res.statusCode != 200) throw HttpException('plant-diagnosis → ${res.statusCode}');
       final body = jsonDecode(res.body) as Map<String, dynamic>;
+      noteAiRemaining('diagnosis', body['reason'] == 'limit' ? 0 : body['remaining']);
       return body['source'] == 'ai' ? null : diagnosisError(body['reason'] as String?);
     } catch (e) {
       debugPrint('Diagnosis failed: $e');

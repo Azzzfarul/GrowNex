@@ -4,6 +4,7 @@
 // buildOverviewSummary in AnalyticsPage.jsx).
 
 import { downscaleToJpeg } from './photoUpload.js'
+import { noteAiRemaining } from './aiUsage.js'
 
 export const AI_SUMMARY_KINDS = ['overview', 'temperature', 'humidity', 'light', 'moisture']
 
@@ -19,34 +20,46 @@ async function postJson(path, idToken, payload) {
   return res.json()
 }
 
+// Today's limit reached ('limit'), AI off ('disabled'), or the call failed: what to tell the user.
+export function aiFallbackMessage(reason) {
+  if (reason === 'limit') return "You've used today's AI requests for this feature. They reset tomorrow."
+  if (reason === 'disabled') return "AI isn't set up on the server."
+  return "The AI couldn't answer just now. Try again in a moment."
+}
+
 /**
  * @param {string} idToken  Firebase ID token (user.getIdToken())
- * @param {object} payload  { zoneId, timeRange, labels, series, prefs, latest, plants, ruleResults }
- * @returns {Promise<{ source: string, summaries: object|null, advice: Array }>}
+ * @param {object} payload  { zoneId, timeRange, labels, series, prefs, latest, plants, ruleResults, cacheOnly? }
+ * @returns {Promise<{ source: string, reason?: string, summaries: object|null, advice: Array }>}
+ *   source 'none' = no saved analysis (cacheOnly); advice: [{ severity, problem, detail, steps, fix }]
  */
 export async function fetchAiSummary(idToken, payload) {
   try {
     const data = await postJson('/api/ai/analytics-summary', idToken, payload)
+    noteAiRemaining('summary', data.remaining)
     return {
       source: data.source ?? 'fallback',
+      reason: data.reason,
       summaries: data.summaries ?? null,
       advice: Array.isArray(data.advice) ? data.advice : [],
     }
   } catch {
-    return { source: 'fallback', summaries: null, advice: [] }
+    return { source: 'fallback', reason: 'error', summaries: null, advice: [] }
   }
 }
 
 /**
  * @param {string} idToken  Firebase ID token
  * @param {object} payload  { zoneId }
- * @returns {Promise<{ source: string, plan: object|null, rationale: Array }>}
+ * @returns {Promise<{ source: string, reason?: string, plan: object|null, rationale: Array }>}
  */
 export async function fetchAutomationPlan(idToken, payload) {
   try {
     const data = await postJson('/api/ai/automation-plan', idToken, payload)
+    noteAiRemaining('plan', data.remaining)
     return {
       source: data.source ?? 'fallback',
+      reason: data.reason,
       plan: data.plan ?? null,
       rationale: Array.isArray(data.rationale) ? data.rationale : [],
     }
@@ -58,12 +71,13 @@ export async function fetchAutomationPlan(idToken, payload) {
 /**
  * @param {string} idToken
  * @param {object} payload  { species, zoneType }
- * @returns {Promise<{ source: string, profile: object|null }>}
+ * @returns {Promise<{ source: string, reason?: string, profile: object|null }>}
  */
 export async function fetchPlantProfile(idToken, payload) {
   try {
     const data = await postJson('/api/ai/plant-profile', idToken, payload)
-    return { source: data.source ?? 'fallback', profile: data.profile ?? null }
+    noteAiRemaining('profile', data.remaining)
+    return { source: data.source ?? 'fallback', reason: data.reason, profile: data.profile ?? null }
   } catch {
     return { source: 'error', profile: null }
   }
@@ -79,6 +93,7 @@ export async function identifyPlant(idToken, file) {
       body: await downscaleToJpeg(file),
     })
     const data = await res.json().catch(() => ({}))
+    noteAiRemaining('identify', data.reason === 'limit' ? 0 : data.remaining)
     if (!res.ok) return { error: data.error ?? `Identification failed (${res.status})` }
     if (data.source === 'unavailable') return { error: "Plant identification isn't set up on the server." }
     return { results: Array.isArray(data.results) ? data.results : [] }

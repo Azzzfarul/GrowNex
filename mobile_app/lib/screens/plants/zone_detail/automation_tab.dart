@@ -7,8 +7,11 @@ import '../../../services/ai_summary_service.dart';
 import '../../../services/firestore/automation_config_service.dart';
 import '../../../services/firestore/device_service.dart';
 import '../../../utils/schedules.dart';
+import '../../../widgets/ai_quota_note.dart';
 
-const _maxWateringS = 900, _maxFertilizingS = 1800;  // validatePlan's caps (server/src/services/aiAnalytics.js)
+const _maxWateringS = 900, _maxFertilizingS = 900;  // validatePlan's caps (server/src/services/aiAnalytics.js)
+const _pumpLimitMin = 20;  // the board's own hard stop for either pump (firmware Pump.maxOnMs)
+String _runCap(int s) => 'Up to $s s (${s ~/ 60} min) per run';
 
 class AutomationTab extends StatefulWidget {
   final Zone zone;
@@ -151,7 +154,7 @@ class _AutomationTabState extends State<AutomationTab> {
       final v = c.text.trim(), n = int.tryParse(v);
       return v.isNotEmpty && v != saved.trim() && !(n != null && n > 0 && n <= max);
     }
-    // The board stops a pump by itself after 20 / 40 min (firmware safety limit), so runs stay well inside it.
+    // The board stops a pump by itself after 20 min (firmware safety limit), so runs stay well inside it.
     final error = _pending.isNotEmpty ? 'Add or update the time you typed (or clear it) before saving.'
         : tooLong(_wateringDurationCtrl, _savedWaterDuration, _maxWateringS) ? 'Watering duration must be 1 to $_maxWateringS seconds.'
         : tooLong(_fertilizingDurationCtrl, _savedFertDuration, _maxFertilizingS) ? 'Fertilizing duration must be 1 to $_maxFertilizingS seconds.'
@@ -243,6 +246,10 @@ class _AutomationTabState extends State<AutomationTab> {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final result = _aiPlan!;
+    // AI off, today's plans used up, or a model error: the server sent its built-in plan instead
+    final fallbackNote = result.source == 'fallback' && result.reason != 'disabled'
+        ? '${aiFallbackMessage(result.reason)} This is the built-in plan instead.'
+        : null;
     if (result.plan == null) {
       return Container(
         margin: const EdgeInsets.only(bottom: 12),
@@ -295,6 +302,10 @@ class _AutomationTabState extends State<AutomationTab> {
               ),
             ],
           ),
+          if (fallbackNote != null) ...[
+            const SizedBox(height: 8),
+            Text(fallbackNote, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ],
           const SizedBox(height: 10),
           ...rows.map((r) => Padding(
                 padding: const EdgeInsets.only(bottom: 4),
@@ -416,6 +427,10 @@ class _AutomationTabState extends State<AutomationTab> {
               Text('Device offline. Everything is off until it reconnects, then these settings resume.',
                 style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
+            const SizedBox(height: 4),
+            Text('A pump switched on here stays on until you switch it off, or for at most $_pumpLimitMin minutes: '
+                'the board then stops it by itself.',
+              style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             if (hasFert)
               Row(
@@ -454,6 +469,7 @@ class _AutomationTabState extends State<AutomationTab> {
                 ),
               ],
             ),
+            const Align(alignment: Alignment.centerRight, child: AiQuotaNote('plan')),
             const SizedBox(height: 12),
             if (_aiPlan != null) _buildAiPlanPreview(),
             _buildToggleSetting(
@@ -477,9 +493,10 @@ class _AutomationTabState extends State<AutomationTab> {
                   TextField(
                     controller: _wateringDurationCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Watering duration (seconds, e.g. 300)',
-                      border: OutlineInputBorder(),
+                      helperText: _runCap(_maxWateringS),
+                      border: const OutlineInputBorder(),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -528,9 +545,10 @@ class _AutomationTabState extends State<AutomationTab> {
                     TextField(
                       controller: _fertilizingDurationCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Fertilizing duration (seconds, e.g. 600)',
-                        border: OutlineInputBorder(),
+                        helperText: _runCap(_maxFertilizingS),
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (_) => setState(() {}),
                     ),

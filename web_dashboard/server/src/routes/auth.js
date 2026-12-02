@@ -83,11 +83,12 @@ router.delete('/me', verifyToken, async (req, res) => {
       }
 
       // The user's own diagnoses left elsewhere (zones shared with them, or ones they left;
-      // photos first, so a retry still finds them through the docs), and their daily count.
+      // photos first, so a retry still finds them through the docs), and their daily AI counts.
       await bucket.deleteFiles({ prefix: `plantDiagnoses/${uid}/` })
       const ownDiagSnap = await db.collection('plantDiagnoses').where('userId', '==', uid).get()
       ownDiagSnap.docs.forEach(d => del(d.ref))
-      del(db.collection('diagnosisQuota').doc(uid))
+      del(db.collection('aiQuota').doc(uid))
+      del(db.collection('diagnosisQuota').doc(uid))   // the counts' old home, before aiQuota
       // Zones shared with this user (owned ones are gone by now): leave them.
       const sharedSnap = await db.collection('zones').where('memberIds', 'array-contains', uid).get()
       for (const z of sharedSnap.docs) {

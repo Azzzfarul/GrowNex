@@ -6,6 +6,7 @@ import StatusLabel from './ui/StatusLabel'
 import { formatRelative } from '../hooks/useNotifications'
 import { conditionLabel, conditionTone } from '../lib/plantDiagnosis'
 import { runPlantDiagnosis, deleteDiagnosis, plantDiagnosesQuery } from '../lib/diagnosisApi'
+import AiQuotaNote from './AiQuotaNote'
 
 // AI diagnosis of one plant from a close-up photo, with its history (every zone member's).
 // Mobile: widgets/plant_diagnosis_card.dart.
@@ -59,7 +60,8 @@ export default function PlantDiagnosisCard({ plant }) {
         </label>
       </div>
       <p className="text-body-sm text-on-surface-variant">
-        A close-up of the affected leaves works best. AI estimate, not a professional diagnosis.
+        A close-up of the affected leaves works best. AI estimate, not a professional diagnosis.{' '}
+        <AiQuotaNote kind="diagnosis" />
       </p>
       {error && <p className="banner banner-error mt-3" role="alert"><Icon name="error" />{error}</p>}
 

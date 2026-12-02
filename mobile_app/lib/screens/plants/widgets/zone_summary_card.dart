@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../models/plant_model.dart';
 import '../../../models/zone_model.dart';
 import '../../../services/firestore/plant_service.dart';
+import '../../../widgets/status_label.dart';
 
 class ZoneSummaryCard extends StatefulWidget {
   final Zone zone;
@@ -32,8 +33,15 @@ class _ZoneSummaryCardState extends State<ZoneSummaryCard> {
       builder: (context, snapshot) {
         final tt = Theme.of(context).textTheme;
         final plantCount = snapshot.data?.length ?? 0;
-        final hasDevice = widget.zone.deviceId != null;
-        final deviceOffline = widget.zone.deviceOnline == false;
+        final hasDevice = widget.zone.deviceId?.isNotEmpty ?? false;
+        final deviceOffline = hasDevice && widget.zone.deviceOnline == false;
+        // Same two labels as the web Plants page: the zone's health, and its board's connection.
+        final (connLabel, connIcon, connFg, connBg) = !hasDevice
+            ? ('No device', Icons.link_off, cs.onSurfaceVariant, cs.surfaceContainerHigh)
+            : deviceOffline
+                ? ('Offline', Icons.wifi_off, cs.onErrorContainer, cs.errorContainer)
+                : ('Connected', Icons.wifi, cs.onPrimaryContainer, cs.primaryContainer);
+        String reading(num? v, String unit) => deviceOffline || v == null ? '--' : '$v$unit';
 
         return Card(
           margin: const EdgeInsets.only(bottom: 16),
@@ -49,32 +57,37 @@ class _ZoneSummaryCardState extends State<ZoneSummaryCard> {
                       Expanded(
                         child: Text(widget.zone.zoneName, style: tt.titleMedium),
                       ),
-                      _badge(
-                        cs,
-                        hasDevice ? 'Connected' : 'No device',
-                        hasDevice ? cs.onPrimaryContainer : cs.onSurfaceVariant,
-                        hasDevice ? cs.primaryContainer : cs.surfaceContainerHighest,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Plants: $plantCount',
-                    style: TextStyle(color: cs.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _sensorInfo(cs, 'Temp',  deviceOffline ? '--' : (widget.zone.latestTemp  != null ? '${widget.zone.latestTemp}°C'   : '--')),
-                      const SizedBox(width: 10),
-                      _sensorInfo(cs, 'Humid', deviceOffline ? '--' : (widget.zone.latestHumid != null ? '${widget.zone.latestHumid}%'   : '--')),
-                      const SizedBox(width: 10),
-                      _sensorInfo(cs, 'Light', deviceOffline ? '--' : (widget.zone.latestLight != null ? '${widget.zone.latestLight}%' : '--')),
+                      StatusLabel(widget.zone.status),
                     ],
                   ),
                   const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _badge(cs, Icons.local_florist_outlined, '$plantCount plant${plantCount == 1 ? '' : 's'}',
+                          cs.onSurfaceVariant, cs.surfaceContainerHigh),
+                      _badge(cs, connIcon, connLabel, connFg, connBg),
+                    ],
+                  ),
+                  if (hasDevice) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: _sensorInfo(cs, 'Temp', reading(widget.zone.latestTemp, '°C'))),
+                        Expanded(child: _sensorInfo(cs, 'Humid', reading(widget.zone.latestHumid, '%'))),
+                        Expanded(child: _sensorInfo(cs, 'Moisture', reading(widget.zone.latestMoisture, '%'))),
+                        Expanded(child: _sensorInfo(cs, 'Light', reading(widget.zone.latestLight, '%'))),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   Text(
-                    deviceOffline ? 'Device is offline.' : (widget.zone.alertSummary ?? 'Summary unavailable'),
+                    !hasDevice
+                        ? 'Assign a device to see readings.'
+                        : deviceOffline
+                            ? 'Device is offline.'
+                            : (widget.zone.alertSummary ?? 'Waiting for the first reading.'),
                     style: TextStyle(color: cs.onSurfaceVariant),
                   ),
                 ],
@@ -86,12 +99,19 @@ class _ZoneSummaryCardState extends State<ZoneSummaryCard> {
     );
   }
 
-  Widget _badge(ColorScheme cs, String label, Color textColor, Color bgColor) {
+  Widget _badge(ColorScheme cs, IconData icon, String label, Color textColor, Color bgColor) {
     final tt = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(color: bgColor, borderRadius: BorderRadius.circular(8)),
-      child: Text(label, style: tt.labelLarge?.copyWith(color: textColor)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: textColor),
+          const SizedBox(width: 4),
+          Text(label, style: tt.labelMedium?.copyWith(color: textColor)),
+        ],
+      ),
     );
   }
 

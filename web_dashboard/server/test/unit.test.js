@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { initializeApp } from 'firebase-admin/app'
-import { validatePlan, fallbackPlan, validateSummary, cleanSchedule, buildPlanMessages } from '../src/services/aiAnalytics.js'
+import { validatePlan, fallbackPlan, validateSummary, validateFix, cleanSchedule, buildPlanMessages } from '../src/services/aiAnalytics.js'
 import { validatePlantProfile } from '../src/services/aiPlant.js'
 import { parsePlantNetResults, isPlantPhoto } from '../src/services/plantId.js'
 import { memberIdsOf } from '../src/services/zoneMembers.js'
@@ -80,7 +80,7 @@ test('validatePlan clamps threshold and durations to safe bounds', () => {
   assert.equal(validatePlan({ plan: { wateringThreshold: 99 } }, ctx).plan.wateringThreshold, 72)
   const { plan } = validatePlan({ plan: { wateringDuration: 5, fertilizingDuration: 99999 } }, ctx)
   assert.equal(plan.wateringDuration, 60)
-  assert.equal(plan.fertilizingDuration, 1800)
+  assert.equal(plan.fertilizingDuration, 900)
 })
 
 test('validatePlan drops malformed schedules and normalises the light dash', () => {
@@ -193,13 +193,47 @@ test('validateSummary requires every field and caps advice', () => {
     ...full,
     overview: 'x'.repeat(500),
     advice: [
-      { severity: 'panic', text: 'a' }, { severity: 'warn', text: 'b' }, { text: '' },
-      { text: 'c' }, { text: 'd' }, { text: 'e' },
+      { severity: 'panic', problem: 'a', steps: ['s1', 2, '', 's2', 's3', 's4'], fix: { wateringThreshold: 40 } },
+      { severity: 'warn', problem: 'b' }, { problem: '' },
+      { problem: 'c' }, { problem: 'd' }, { problem: 'e' },
     ],
   })
-  assert.equal(r.summaries.overview.length, 240)
-  assert.deepEqual(r.advice.map(a => a.text), ['a', 'b', 'c'])  // first 4, empties dropped
+  assert.equal(r.summaries.overview.length, 400)
+  assert.deepEqual(r.advice.map(a => a.problem), ['a', 'b', 'c'])  // first 4, empties dropped
   assert.equal(r.advice[0].severity, 'info')
+  assert.deepEqual(r.advice[0].steps, ['s1', 's2', 's3'])
+  assert.equal(r.advice[0].fix, null, 'no automation context: fixes are dropped')
+})
+
+test('validateFix keeps only real, safe changes to the automation', () => {
+  // plants: avg preferred moisture 45–75 → threshold bounds 35..72
+  const ctx = { hasLight: false, hasFert: false, plants, zoneType: 'indoor',
+    current: { autoWateringEnabled: true, wateringThreshold: 30, wateringSchedule: '07:00', wateringDuration: 300 } }
+  assert.deepEqual(validateFix({ wateringThreshold: 40 }, ctx), { wateringThreshold: 40 })
+  assert.deepEqual(validateFix({ wateringThreshold: 5 }, ctx), { wateringThreshold: 35 }, 'clamped like a plan')
+  assert.deepEqual(validateFix({ wateringDuration: 5000 }, ctx), { wateringDuration: 900 }, 'capped at 15 min')
+  assert.equal(validateFix({ wateringSchedule: ['07:00'] }, ctx), null, 'same as the legacy single string')
+  assert.deepEqual(validateFix({ wateringSchedule: ['07:00', '23:00', '17:00'] }, ctx), { wateringSchedule: ['07:00', '17:00'] }, 'no night watering')
+  assert.equal(validateFix({ autoLightingEnabled: true, lightingSchedule: ['07:00–18:00'] }, ctx), null, 'no lighting module')
+  assert.equal(validateFix({ humidity: 60 }, ctx), null, 'not an automation field')
+  assert.equal(validateFix(null, ctx), null)
+  assert.equal(validateFix(['wateringThreshold'], ctx), null)
+})
+
+test('validateFix carries the corrections a fix causes, so the saved config stays valid', () => {
+  const base = { hasLight: true, hasFert: false, plants, zoneType: 'indoor' }
+  // A longer run makes 07:05 overlap the 07:00 one: the schedule correction comes with it
+  const water = { ...base, current: { autoWateringEnabled: true, wateringThreshold: 40, wateringSchedule: ['07:00', '07:05'], wateringDuration: 60, lightingSchedule: ['06:00–20:00'] } }
+  assert.deepEqual(validateFix({ wateringDuration: 600 }, water), { wateringDuration: 600, wateringSchedule: ['07:00'] })
+  // ...but not when the existing times are far enough apart
+  const spaced = { ...water, current: { ...water.current, wateringSchedule: ['07:00', '17:00'] } }
+  assert.deepEqual(validateFix({ wateringDuration: 600 }, spaced), { wateringDuration: 600 })
+  // Switching auto lighting on with no light schedule stored brings the validated window along
+  const dark = { ...base, current: { autoLightingEnabled: false, lightingSchedule: [] } }
+  assert.deepEqual(validateFix({ autoLightingEnabled: true }, dark), { autoLightingEnabled: true, lightingSchedule: ['06:00–20:00'] })
+  // ...and a stored schedule is left as it is
+  const lit = { ...base, current: { autoLightingEnabled: false, lightingSchedule: ['07:00–21:00'] } }
+  assert.deepEqual(validateFix({ autoLightingEnabled: true }, lit), { autoLightingEnabled: true })
 })
 
 test('validatePlantProfile clamps ranges and rejects unusable output', () => {

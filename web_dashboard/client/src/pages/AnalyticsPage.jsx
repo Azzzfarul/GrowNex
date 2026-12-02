@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import {
-  collection, query, where, onSnapshot, getDocs,
+  collection, query, where, onSnapshot, getDocs, doc, getDoc, setDoc,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { fetchZoneStats } from '../lib/zoneStats'
@@ -9,8 +9,11 @@ import TextField from '../components/ui/TextField'
 import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
+import Dialog from '../components/ui/Dialog'
+import AiQuotaNote from '../components/AiQuotaNote'
 import { useAuth } from '../context/AuthContext'
-import { fetchAiSummary } from '../lib/aiSummary'
+import { fetchAiSummary, aiFallbackMessage } from '../lib/aiSummary'
+import { fixRows, fixUpdate, settingsChanged } from '../lib/automationFix'
 import { compliancePercent, plantHealth, plantHealthSummary } from '../lib/plantHealth'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -18,7 +21,7 @@ import {
 } from 'recharts'
 
 import {
-  avg, avgPref, buildChartData, describeTrend, moistureBucketSeries, buildOverviewSummary,
+  avg, avgPref, buildChartData, describeTrend, moistureBucketSeries, buildOverviewSummary, metricStats, formatMetricStats,
   healthScoreForPlant, zoneHealthScore, generateInsights,
   scoreColor, scoreBadge, scoreLabel,
 } from '../lib/analytics'
@@ -96,6 +99,37 @@ const Advice = ({ tone, icon, text }) => (
   <div className={`banner ${tone}`}><Icon name={icon} /><span>{text}</span></div>
 )
 
+const ADVICE_TONE = {
+  critical: { tone: 'bg-error-container text-on-error-container', icon: 'error' },
+  warn:     { tone: 'bg-warning-container text-on-warning-container', icon: 'warning' },
+  info:     { tone: 'bg-surface-container text-on-surface', icon: 'info' },
+}
+
+// One AI advice item: the problem, why, what to do, and "Fix with AI" when automation can fix it.
+function AdviceCard({ advice, applied, onFix }) {
+  const { tone, icon } = ADVICE_TONE[advice.severity] ?? ADVICE_TONE.info
+  return (
+    <div className={`rounded-xl p-4 ${tone}`}>
+      <p className="flex items-start gap-2 text-title-sm"><Icon name={icon} size={20} className="shrink-0" />{advice.problem}</p>
+      {advice.detail && <p className="text-body-sm mt-1 ml-7 opacity-90">{advice.detail}</p>}
+      {advice.steps?.length > 0 && (
+        <ol className="list-decimal text-body-sm mt-2 ml-11 space-y-1">
+          {advice.steps.map((s, i) => <li key={i}>{s}</li>)}
+        </ol>
+      )}
+      {advice.fix && (
+        <div className="mt-3 ml-7">
+          {applied
+            ? <span className="tag bg-primary-container text-on-primary-container"><Icon name="check" />Applied to automation</span>
+            : <button onClick={onFix} className="btn-filled btn-sm"><Icon name="auto_fix_high" />Fix with AI</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const isAiResult = (r) => (r?.source === 'ai' || r?.source === 'cache') && !!r.summaries
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
@@ -108,6 +142,13 @@ export default function AnalyticsPage() {
   const [loadingZones,    setLoadingZones]    = useState(true)
   const [loadingReadings, setLoadingReadings] = useState(false)
   const [aiSummaries,     setAiSummaries]     = useState({})
+  const [aiLoading,       setAiLoading]       = useState(false)
+  const [aiError,         setAiError]         = useState(null)
+  const [showAi,          setShowAi]          = useState(true)    // AI analysis or the built-in summary, once both exist
+  const [applied,         setApplied]         = useState([])      // indexes of advice whose fix was applied
+  const [fixing,          setFixing]          = useState(null)    // { index, advice, current } in the confirm dialog
+  const [fixBusy,         setFixBusy]         = useState(false)
+  const [fixError,        setFixError]        = useState(null)
   const [loadedFor,       setLoadedFor]       = useState(null)  // { zoneId, timeRange } of readings/plants
   // Bumped on every new selection; an AI answer for an older one is dropped (mobile: _fetchSeq).
   const loadSeq = useRef(0)
@@ -135,6 +176,8 @@ export default function AnalyticsPage() {
     loadSeq.current++
     setLoadingReadings(true)
     setAiSummaries({})  // don't show the previous zone's AI text while loading
+    setLoadedFor(null)  // nothing to analyse until this selection loads (a failed load leaves it null)
+    setFixing(null)     // a fix confirmation belongs to the previous selection
 
     const cutoff = new Date()
     if (timeRange === 'today') cutoff.setHours(cutoff.getHours() - 24)
@@ -164,19 +207,14 @@ export default function AnalyticsPage() {
     return () => { cancelled = true }
   }, [zoneIdsKey, selectedZoneId, timeRange]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch the AI analytics summary — one server call per loaded zone/time-range; any
-  // failure leaves aiSummaries empty and the UI shows the rule-based text.
-  // Runs off `loadedFor` so the payload never mixes one zone's ID with another's readings.
-  useEffect(() => {
-    if (!loadedFor || loadedFor.zoneId === 'all' || !user) { setAiSummaries({}); return }
-    const { zoneId: selectedZoneId, timeRange } = loadedFor
-    const zone = zones.find(z => z.id === selectedZoneId)
-    if (!zone) { setAiSummaries({}); return }
-
-    let cancelled = false
-    const seq = loadSeq.current
-    const stale = () => cancelled || seq !== loadSeq.current
-    setAiSummaries({})
+  // The AI request for what's loaded (`loadedFor`, so a zone's ID never goes with another's readings),
+  // or null when there's nothing for the AI to look at (All zones, or the selection hasn't loaded).
+  function aiPayload() {
+    if (!loadedFor || loadedFor.zoneId === 'all') return null
+    if (loadedFor.zoneId !== selectedZoneId || loadedFor.timeRange !== timeRange) return null
+    const { zoneId, timeRange } = loadedFor
+    const zone = zones.find(z => z.id === zoneId)
+    if (!zone) return null
     const cd    = buildChartData(readings, timeRange)
     const tPref = avgPref(plants, 'preferredTemperatureMin', 'preferredTemperatureMax')
     const hPref = avgPref(plants, 'preferredHumidityMin',    'preferredHumidityMax')
@@ -185,9 +223,8 @@ export default function AnalyticsPage() {
     const hRes  = describeTrend({ series: cd.map(d => d.humidity),  pref: hPref, timeRange, label: 'humidity',      kind: 'humidity' })
     const lRes  = describeTrend({ series: cd.map(d => d.light),     pref: { min: null, max: null }, timeRange, label: 'light', kind: 'light' })
     const mRes  = describeTrend({ series: moistureBucketSeries(cd), pref: mPref, timeRange, label: 'soil moisture', kind: 'moisture' })
-
-    const payload = {
-      zoneId: selectedZoneId,
+    return {
+      zoneId,
       timeRange,
       labels: cd.map(d => d.label),
       series: {
@@ -212,14 +249,77 @@ export default function AnalyticsPage() {
         moisture:    mRes.text,
       },
     }
+  }
 
+  // On load, show an AI analysis only if one is already saved for exactly these readings and
+  // settings (cacheOnly: free, no model call). A new one is asked for with the button (requestAi).
+  useEffect(() => {
+    setAiSummaries({}); setAiError(null); setAiLoading(false); setApplied([])
+    const payload = aiPayload()
+    if (!payload || !user) return
+    let cancelled = false
+    const seq = loadSeq.current
     user.getIdToken()
-      .then(tok => fetchAiSummary(tok, payload))
-      .then(r => { if (!stale()) setAiSummaries(r) })
-      .catch(() => { if (!stale()) setAiSummaries({}) })
-
+      .then(tok => fetchAiSummary(tok, { ...payload, cacheOnly: true }))
+      .then(r => { if (!cancelled && seq === loadSeq.current && isAiResult(r)) { setAiSummaries(r); setShowAi(true) } })
     return () => { cancelled = true }
   }, [loadedFor, user]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function requestAi() {
+    const payload = aiPayload()
+    if (!payload || !user) return
+    const seq = loadSeq.current
+    setAiLoading(true); setAiError(null)
+    const r = await user.getIdToken().then(tok => fetchAiSummary(tok, payload), () => ({ source: 'fallback', reason: 'error' }))
+    if (seq !== loadSeq.current) return   // the user picked another zone or range meanwhile
+    setAiLoading(false)
+    if (isAiResult(r)) { setAiSummaries(r); setShowAi(true); setApplied([]) }
+    else setAiError(aiFallbackMessage(r.reason))
+  }
+
+  // "Fix with AI": show current → new from the zone's saved automation, write it once confirmed.
+  // The fix stays bound to the zone it was made for, and is only written while that zone's settings
+  // are still the ones the AI checked it against (`basis`): checked on opening and again on Apply.
+  const SETTINGS_CHANGED = "This zone's automation settings changed after this analysis. Get a new AI analysis before applying a fix."
+  const readConfig = async (zoneId) => {
+    const snap = await getDoc(doc(db, 'automationConfig', zoneId))
+    return snap.exists() ? snap.data() : null
+  }
+
+  async function openFix(index, advice) {
+    const zoneId = loadedFor?.zoneId, seq = loadSeq.current, basis = aiSummaries.basis
+    if (!zoneId) return
+    setFixError(null)
+    try {
+      const current = await readConfig(zoneId)
+      if (seq !== loadSeq.current) return   // the user picked another zone or range meanwhile
+      if (settingsChanged(basis, current)) return setAiError(SETTINGS_CHANGED)
+      setFixing({ zoneId, seq, basis, index, advice, current })
+    } catch (e) {
+      console.error('Loading automation failed:', e)
+      if (seq === loadSeq.current) setAiError("Couldn't load this zone's automation settings. Try again.")
+    }
+  }
+
+  async function applyFix() {
+    const f = fixing
+    if (!f || f.seq !== loadSeq.current) return setFixing(null)
+    setFixBusy(true); setFixError(null)
+    try {
+      if (settingsChanged(f.basis, await readConfig(f.zoneId))) {
+        setFixing(null)
+        return setAiError(SETTINGS_CHANGED)
+      }
+      await setDoc(doc(db, 'automationConfig', f.zoneId), fixUpdate(f.advice.fix), { merge: true })
+      if (f.seq === loadSeq.current) setApplied(a => [...a, f.index])
+      setFixing(null)
+    } catch (e) {
+      console.error('Applying the fix failed:', e)
+      setFixError("Couldn't save the change. Check your connection and try again.")
+    } finally {
+      setFixBusy(false)
+    }
+  }
 
   if (loadingZones) return <div><PageHeader title="Analytics" /><Loading /></div>
 
@@ -273,10 +373,11 @@ export default function AnalyticsPage() {
   })
   const graphRes = { temperature: tempRes, humidity: humidRes, light: lightRes, moisture: moistRes }
 
-  // AI summary result ({} until loaded / for All Zones). Prefer AI text, fall back to rules.
-  const aiMap    = aiSummaries.summaries || {}
-  const aiAdvice = Array.isArray(aiSummaries.advice) ? aiSummaries.advice : []
-  const aiActive = !!aiSummaries.source && aiSummaries.source !== 'fallback' && aiSummaries.source !== 'error'
+  // The AI analysis, when there is one and the user hasn't switched back to the built-in summary
+  const hasAi    = isAiResult(aiSummaries)
+  const aiActive = hasAi && showAi
+  const aiMap    = aiActive ? aiSummaries.summaries : {}
+  const aiAdvice = aiActive && Array.isArray(aiSummaries.advice) ? aiSummaries.advice : []
 
   const chart = (key, color) => (
     <ResponsiveContainer width="100%" height={220}>
@@ -333,16 +434,35 @@ export default function AnalyticsPage() {
         <div className={`grid grid-cols-1 gap-6 ${selectedZone ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : ''}`}>
           {/* Summary */}
           <section className="card p-5">
-            <h3 className="card-title mb-3">Summary</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <h3 className="card-title">Summary</h3>
+              {selectedZone && (hasAi ? (
+                <div role="group" aria-label="Summary source" className="segmented">
+                  {[[false, 'Built-in'], [true, 'AI analysis']].map(([ai, label]) => (
+                    <button key={label} onClick={() => setShowAi(ai)} aria-pressed={showAi === ai}>
+                      {showAi === ai && <Icon name="check" />}{label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <AiQuotaNote kind="summary" />
+                  <button onClick={requestAi} disabled={aiLoading || loadingReadings} className="btn-tonal btn-sm">
+                    <Icon name="auto_awesome" />{aiLoading ? 'Analysing…' : 'Get AI analysis'}
+                  </button>
+                </div>
+              ))}
+            </div>
+            {aiError && <p className="text-body-sm text-error mb-3" role="alert">{aiError}</p>}
             <SummaryLine variant="card" text={aiMap.overview ?? overviewRes.text} isAi={aiMap.overview != null} />
-            {aiActive && aiAdvice.length > 0 ? (
-              <div className="grid gap-2 mt-4 xl:grid-cols-2">
-                {aiAdvice.map((a, i) => (
-                  <Advice key={i} text={a.text}
-                    tone={a.severity === 'critical' ? 'banner-error' : a.severity === 'warn' ? 'banner-warning' : 'bg-surface-container text-on-surface-variant'}
-                    icon={a.severity === 'critical' ? 'error' : a.severity === 'warn' ? 'warning' : 'info'} />
-                ))}
-              </div>
+            {aiActive ? (
+              aiAdvice.length > 0 ? (
+                <div className="grid gap-3 mt-4 xl:grid-cols-2">
+                  {aiAdvice.map((a, i) => (
+                    <AdviceCard key={i} advice={a} applied={applied.includes(i)} onFix={() => openFix(i, a)} />
+                  ))}
+                </div>
+              ) : <p className="text-body-md text-on-surface-variant mt-3">Nothing needs changing right now.</p>
             ) : selectedZone && insights.length > 0 ? (
               <div className="grid gap-2 mt-4 xl:grid-cols-2">
                 {insights.map((ins, i) => (
@@ -376,12 +496,15 @@ export default function AnalyticsPage() {
         {/* Trend charts */}
         <div className={`grid grid-cols-1 gap-6 lg:grid-cols-2 transition-opacity ${loadingReadings ? 'opacity-50' : ''}`}>
           {[
-            { title: 'Temperature (°C)', key: 'temp',     color: 'var(--chart-2)', kind: 'temperature' },
-            { title: 'Humidity (%)',     key: 'humidity', color: 'var(--chart-3)', kind: 'humidity' },
-            { title: 'Light (%)',        key: 'light',    color: 'var(--chart-4)', kind: 'light' },
-            { title: 'Soil moisture (%)', key: 'moisture', color: 'var(--chart-1)', kind: 'moisture' },
-          ].map(({ title, key, color, kind }) => (
-            <ChartCard key={key} title={title} caption={<SummaryLine text={aiMap[kind] ?? graphRes[kind].text} isAi={aiMap[kind] != null} />}>
+            { title: 'Temperature (°C)', key: 'temp',     color: 'var(--chart-2)', kind: 'temperature', field: 'temperature', unit: '°C', pref: tempPref },
+            { title: 'Humidity (%)',     key: 'humidity', color: 'var(--chart-3)', kind: 'humidity',    field: 'humidity',    unit: '%',  pref: humidPref },
+            { title: 'Light (%)',        key: 'light',    color: 'var(--chart-4)', kind: 'light',       field: 'lightLevel',  unit: '%',  pref: {} },
+            { title: 'Soil moisture (%)', key: 'moisture', color: 'var(--chart-1)', kind: 'moisture',   field: 'moisture',    unit: '%',  pref: moistPref },
+          ].map(({ title, key, color, kind, field, unit, pref }) => (
+            <ChartCard key={key} title={title} caption={<>
+              <SummaryLine text={aiMap[kind] ?? graphRes[kind].text} isAi={aiMap[kind] != null} />
+              {!noReadings && <p className="text-body-sm text-on-surface-variant mt-1">{formatMetricStats(metricStats(readings, field, pref), unit)}</p>}
+            </>}>
               {noReadings ? <EmptyChart /> : chart(key, color)}
             </ChartCard>
           ))}
@@ -422,6 +545,31 @@ export default function AnalyticsPage() {
           </div>
         )}
       </div>
+      )}
+      {fixing && (
+        <Dialog
+          title="Apply this fix?"
+          icon="auto_fix_high"
+          size="md"
+          busy={fixBusy}
+          onClose={() => setFixing(null)}
+          actions={<>
+            <button onClick={() => setFixing(null)} disabled={fixBusy} className="btn-text">Cancel</button>
+            <button onClick={applyFix} disabled={fixBusy} className="btn-filled">{fixBusy ? 'Applying…' : 'Apply'}</button>
+          </>}
+        >
+          <p className="text-body-md text-on-surface-variant mb-4">{fixing.advice.problem} This changes the zone's automation:</p>
+          <table className="table w-full">
+            <thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead>
+            <tbody>
+              {fixRows(fixing.advice.fix, fixing.current).map(([label, now, next]) => (
+                <tr key={label}><td>{label}</td><td>{now}</td><td className="font-medium text-on-surface">{next}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-body-sm text-on-surface-variant mt-4">You can change it again any time in the zone's Automation tab.</p>
+          {fixError && <p className="text-body-sm text-error mt-3" role="alert">{fixError}</p>}
+        </Dialog>
       )}
     </div>
   )

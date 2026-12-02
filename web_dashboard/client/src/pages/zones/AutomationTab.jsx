@@ -7,11 +7,14 @@ import TextField from '../../components/ui/TextField'
 import Loading from '../../components/ui/Loading'
 import EmptyState from '../../components/ui/EmptyState'
 import { useAuth } from '../../context/AuthContext'
-import { fetchAutomationPlan } from '../../lib/aiSummary'
+import { fetchAutomationPlan, aiFallbackMessage } from '../../lib/aiSummary'
+import AiQuotaNote from '../../components/AiQuotaNote'
 import { scheduleList, upsertSchedule } from '../../lib/schedules'
 
 const SAVE_FAILED = "Couldn't save the change. Please try again."
-const MAX_WATERING_S = 900, MAX_FERTILIZING_S = 1800  // validatePlan's caps (server/src/services/aiAnalytics.js)
+const MAX_WATERING_S = 900, MAX_FERTILIZING_S = 900  // validatePlan's caps (server/src/services/aiAnalytics.js)
+const PUMP_LIMIT_MIN = 20   // the board's own hard stop for either pump (firmware Pump.maxOnMs)
+const runCap = (s) => `Up to ${s} s (${s / 60} min) per run`
 
 function ToggleSetting({ icon, title, subtitle, value, onChange, busy, children }) {
   return (
@@ -182,7 +185,7 @@ export default function AutomationTab({ zone }) {
     // Schedule entries are checked as they're added to their list (upsertSchedule).
     // Only check durations the user changed: a hidden field (e.g. fertilizing without a
     // fertilizer module) holding an old value must not block saving the others.
-    // The board stops a pump by itself after 20 / 40 min (firmware safety limit), so runs stay well inside it.
+    // The board stops a pump by itself after 20 min (firmware safety limit), so runs stay well inside it.
     const tooLong = (v, orig, max) => v && v !== orig && !(parseInt(v) > 0 && parseInt(v) <= max)
     if (tooLong(waterDuration, waterDurOrig, MAX_WATERING_S)) return setConfigError(`Watering duration must be 1 to ${MAX_WATERING_S} seconds.`)
     if (tooLong(fertDuration, fertDurOrig, MAX_FERTILIZING_S)) return setConfigError(`Fertilizing duration must be 1 to ${MAX_FERTILIZING_S} seconds.`)
@@ -287,8 +290,12 @@ export default function AutomationTab({ zone }) {
         {/* Manual controls */}
         <section className="card p-5">
           <h3 className="card-title mb-1">Manual controls</h3>
-          <p className="text-body-sm text-on-surface-variant mb-4">
+          <p className="text-body-sm text-on-surface-variant mb-2">
             {offline ? 'Device offline. Everything is off until it reconnects, then these settings resume.' : 'Turn an actuator on or off right now.'}
+          </p>
+          <p className="text-body-sm text-on-surface-variant mb-4 flex items-start gap-1.5">
+            <Icon name="timer" size={18} className="shrink-0" />
+            A pump switched on here stays on until you switch it off, or for at most {PUMP_LIMIT_MIN} minutes: the board then stops it by itself.
           </p>
           <div className="space-y-2">
             {actuators.map(({ label, icon, on, onToggle }) => (
@@ -319,9 +326,12 @@ export default function AutomationTab({ zone }) {
             </div>
           </div>
           {!aiPlan && (
-            <button onClick={requestAiPlan} disabled={aiLoading} className="btn-tonal mt-4">
-              <Icon name="auto_awesome" />{aiLoading ? 'Thinking…' : 'Suggest a plan'}
-            </button>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-4">
+              <button onClick={requestAiPlan} disabled={aiLoading} className="btn-tonal">
+                <Icon name="auto_awesome" />{aiLoading ? 'Thinking…' : 'Suggest a plan'}
+              </button>
+              <AiQuotaNote kind="plan" />
+            </div>
           )}
           {aiPlan && (
             <div className="mt-4">
@@ -345,6 +355,9 @@ export default function AutomationTab({ zone }) {
                       </div>
                     ))}
                   </div>
+                  {aiPlan.source === 'fallback' && aiPlan.reason !== 'disabled' && (
+                    <p className="banner banner-warning mt-3"><Icon name="info" />{aiFallbackMessage(aiPlan.reason)} This is the built-in plan instead.</p>
+                  )}
                   {aiPlan.rationale?.length > 0 && (
                     <ul className="mt-3 space-y-1 text-body-sm text-on-surface-variant list-disc pl-5">
                       {aiPlan.rationale.map((r, i) => <li key={i}>{r.text}</li>)}
@@ -380,7 +393,7 @@ export default function AutomationTab({ zone }) {
           onChange={(v) => { setAutoWater(v); saveToggle({ autoWateringEnabled: v }, () => setAutoWater(!v)) }}
         >
           <TextField label="Threshold (%)" type="number" value={waterThresh} onChange={(e) => setWaterThresh(e.target.value)} placeholder="e.g. 30" />
-          <TextField label="Duration (s)" type="number" value={waterDuration} onChange={(e) => setWaterDuration(e.target.value)} placeholder="300" />
+          <TextField label="Duration (s)" type="number" value={waterDuration} onChange={(e) => setWaterDuration(e.target.value)} placeholder="300" support={runCap(MAX_WATERING_S)} />
           <ScheduleList key={`water${formEpoch}`} kind="water" onPending={onPending} label="Daily time" list={waterSched} onChange={setWaterSched} placeholder="07:00" support="24-hour, e.g. 07:00" />
         </ToggleSetting>
 
@@ -406,7 +419,7 @@ export default function AutomationTab({ zone }) {
             busy={savingToggle.autoFertilizingEnabled}
             onChange={(v) => { setAutoFert(v); saveToggle({ autoFertilizingEnabled: v }, () => setAutoFert(!v)) }}
           >
-            <TextField label="Duration (s)" type="number" value={fertDuration} onChange={(e) => setFertDuration(e.target.value)} placeholder="600" />
+            <TextField label="Duration (s)" type="number" value={fertDuration} onChange={(e) => setFertDuration(e.target.value)} placeholder="600" support={runCap(MAX_FERTILIZING_S)} />
             <ScheduleList key={`fert${formEpoch}`} kind="fert" onPending={onPending} label="Weekly time" list={fertSched} onChange={setFertSched} placeholder="MON 06:00" support="Day and time, e.g. MON 06:00" />
           </ToggleSetting>
         )}

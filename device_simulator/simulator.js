@@ -25,8 +25,8 @@ const HELP = `Usage: npm start -- [options]
   --interval <seconds>        time between readings (default: 300, like the firmware;
                               try 10 while testing)
   --images <folder>           JPEGs for the camera (default: ./images)
-  --pump-limit <seconds>      pump safety limit for both pumps (default: 1200 irrigation,
-                              2400 fertilizer, like the firmware); shorten it to test it
+  --pump-limit <seconds>      pump safety limit for both pumps (default: 1200, like the
+                              firmware); shorten it to test it
   -h, --help
 
 Broker: MQTT_HOST / MQTT_USERNAME / MQTT_PASSWORD (and MQTT_PORT, default 8883) from the
@@ -198,7 +198,7 @@ const sim = {
 // a power cut can only make a pump stop early.
 const pumps = {
   irrigation: { maxOnMs: (pumpLimitS ?? 20 * 60) * 1000, cmd: false, onSince: 0, timedOut: false, ranMs: 0 },
-  fertilizer: { maxOnMs: (pumpLimitS ?? 40 * 60) * 1000, cmd: false, onSince: 0, timedOut: false, ranMs: 0 },
+  fertilizer: { maxOnMs: (pumpLimitS ?? 20 * 60) * 1000, cmd: false, onSince: 0, timedOut: false, ranMs: 0 },
 }
 let lightCmd = false
 

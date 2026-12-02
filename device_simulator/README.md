@@ -48,7 +48,7 @@ Options (after `npm start --`):
 | `--interval <s>` | `300` | seconds between readings (try `10` while testing) |
 | `--images <folder>` | `./images` | JPEGs the camera cycles through (max 1.5 MB each) |
 | `--id`, `--camera-id` | per computer | pick the IDs yourself (keep the `ESP32-` / `ESP32CAM-` prefixes) |
-| `--pump-limit <s>` | `1200` / `2400` | pump safety limit (irrigation / fertilizer, like the firmware); e.g. `60` to watch it trigger. A pump on that long stops by itself and ignores "on" until it gets an "off"; the app then shows it off with a *stopped at its safety limit* notification |
+| `--pump-limit <s>` | `1200` | pump safety limit (both pumps, like the firmware); e.g. `60` to watch it trigger. A pump on that long stops by itself and ignores "on" until it gets an "off"; the app then shows it off with a *stopped at its safety limit* notification |
 
 Example: `npm start -- --interval 5`
 

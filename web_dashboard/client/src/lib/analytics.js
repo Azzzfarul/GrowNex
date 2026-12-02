@@ -62,6 +62,22 @@ export function buildChartData(readings, timeRange) {
   })
 }
 
+// The numbers under each chart, from the hourly readings: average, low, high, and the share of
+// readings inside the plants' range (null without a range). field: temperature | humidity | lightLevel | moisture
+export function metricStats(readings, field, pref = {}) {
+  const v = readings.map(r => r[field]).filter(x => x != null)
+  if (!v.length) return null
+  return { avg: avg(v), min: Math.min(...v), max: Math.max(...v), inRange: compliancePercent(readings, field, pref.min, pref.max) }
+}
+
+export function formatMetricStats(s, unit) {
+  if (!s) return null
+  const n = x => `${Math.round(x * 10) / 10}${unit}`
+  const parts = [`Avg ${n(s.avg)}`, `low ${n(s.min)}`, `high ${n(s.max)}`]
+  if (s.inRange != null) parts.push(`in range ${s.inRange}% of the time`)
+  return parts.join(' · ')
+}
+
 // ── AI summary fallback (rule-based, trend-aware) ─────────────────────────────
 
 function formatOutOfRangeDuration(n, timeRange, totalBuckets) {
@@ -183,6 +199,17 @@ export function buildOverviewSummary({ selectedZone, plants, results }) {
   if (ranked[0].level === 'ok')
     return { level: 'ok', text: 'Stable and within the ideal range across temperature, humidity and soil moisture.' }
   return { level: ranked[0].level, text: ranked[0].text }
+}
+
+// Dashboard tile of a zone; every zone lands in exactly one. Offline comes first: the bridge can't
+// update the status of a zone whose device is off, so it would be stale. 'setup' = no device yet, or
+// nothing to judge (no plants or no reading: status 'unknown').
+export function zoneBucket(zone) {
+  if (!zone.deviceId) return 'setup'
+  if (zone.deviceOnline === false) return 'offline'
+  const s = (zone.status ?? '').toLowerCase()
+  if (s === 'attention' || s === 'critical') return 'attention'
+  return s === 'healthy' ? 'healthy' : 'setup'
 }
 
 export function healthScoreForPlant(zone, plant) {

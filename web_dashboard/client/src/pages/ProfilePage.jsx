@@ -15,6 +15,7 @@ import Dialog from '../components/ui/Dialog'
 import PageHeader from '../components/layout/PageHeader'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
+import { useAiUsage, aiResetTime } from '../lib/aiUsage'
 
 function EditProfileModal({ user, initialUsername, onClose, onSaved }) {
   const [username,    setUsername]    = useState(initialUsername)
@@ -206,6 +207,45 @@ function NotificationSettings({ user }) {
   )
 }
 
+const AI_FEATURES = [
+  { kind: 'summary',   label: 'Analytics AI analysis', hint: 'Get AI analysis on the Analytics page' },
+  { kind: 'plan',      label: 'Automation plans',      hint: 'Suggest a plan in a zone’s Automation tab' },
+  { kind: 'profile',   label: 'Plant care suggestions', hint: 'Suggest when adding a plant' },
+  { kind: 'identify',  label: 'Photo identification',  hint: 'Identify from photo when adding a plant' },
+  { kind: 'diagnosis', label: 'Plant photo diagnosis', hint: 'Visual diagnosis on a plant' },
+]
+
+// Today's AI use against the daily limits (server aiQuota.js). Saved AI answers are reused for free.
+function AiUsageCard() {
+  const usage = useAiUsage()
+  return (
+    <section className="card py-2">
+      <SectionTitle icon="auto_awesome" title="AI usage today" subtitle={`Limits per day for your account. They reset at ${aiResetTime()}.`} />
+      {!usage ? (
+        <p className="px-4 pb-4 text-body-md text-on-surface-variant">Usage isn't available right now.</p>
+      ) : AI_FEATURES.map(({ kind, label, hint }) => {
+        const used = usage.used[kind] ?? 0, limit = usage.limits[kind]
+        const pct = Math.min(100, Math.round(used / limit * 100))
+        return (
+          <div key={kind} className="list-row flex-col !items-stretch gap-1.5">
+            <div className="flex items-baseline gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-body-lg text-on-surface">{label}</p>
+                <p className="text-body-sm text-on-surface-variant">{hint}</p>
+              </div>
+              <span className={`text-label-lg ${used >= limit ? 'text-error' : 'text-on-surface'}`}>{used} / {limit}</span>
+            </div>
+            <div className="h-1.5 bg-surface-container-highest rounded-full overflow-hidden" role="progressbar"
+              aria-label={label} aria-valuenow={used} aria-valuemin={0} aria-valuemax={limit}>
+              <div className={`h-full rounded-full ${used >= limit ? 'bg-error' : 'bg-primary'}`} style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 export default function ProfilePage() {
   const { user, logout } = useAuth()
   const { theme, setTheme } = useTheme()
@@ -270,6 +310,8 @@ export default function ProfilePage() {
           </section>
 
           <NotificationSettings user={user} />
+
+          <AiUsageCard />
 
           <section className="card py-2">
             <SectionTitle icon="palette" title="Appearance" />

@@ -6,6 +6,7 @@ import '../models/plant_model.dart';
 import '../services/firestore/diagnosis_service.dart';
 import '../utils/plant_diagnosis.dart';
 import 'status_label.dart';
+import 'ai_quota_note.dart';
 
 String _relative(DateTime? d) {
   if (d == null) return 'just now';
@@ -108,6 +109,7 @@ class _PlantDiagnosisCardState extends State<PlantDiagnosisCard> {
               'A close-up of the affected leaves works best. AI estimate, not a professional diagnosis.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
+            const AiQuotaNote('diagnosis'),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Container(

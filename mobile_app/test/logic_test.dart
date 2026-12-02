@@ -5,6 +5,7 @@ import 'package:mobile_app/models/plant_model.dart';
 import 'package:mobile_app/models/sensor_reading_model.dart';
 import 'package:mobile_app/models/zone_model.dart';
 import 'package:mobile_app/utils/analytics.dart';
+import 'package:mobile_app/utils/automation_fix.dart';
 import 'package:mobile_app/utils/plant_diagnosis.dart';
 import 'package:mobile_app/utils/plant_health.dart';
 import 'package:mobile_app/utils/schedules.dart';
@@ -46,6 +47,7 @@ Plant plant({
     );
 
 void main() {
+  moreTests();
   // Local midday, so "6 days 22 hours ago" never crosses midnight onto a different weekday.
   final today = DateTime.now();
   final now = DateTime(today.year, today.month, today.day, 12);
@@ -329,5 +331,65 @@ void main() {
       expect(ok(['20:00–00:00'], 'light', '06:00–10:00'), ['06:00–10:00', '20:00–00:00']);
       expect(ok(['08:00–12:00'], 'light', '09:00–13:00', 0), ['09:00–13:00']);
     });
+  });
+}
+
+
+
+// ── Added with the dashboard tiles, chart numbers and "Fix with AI" (same cases as web) ──
+void moreTests() {
+  test('zoneBucket puts every zone in exactly one dashboard tile', () {
+    Zone z(String status, {String? deviceId = 'ESP32-A', bool? online}) => Zone(
+        id: 'z', userId: 'u', zoneName: 'Z', zoneType: 'indoor', status: status, deviceId: deviceId, deviceOnline: online);
+    expect(zoneBucket(z('healthy')), 'healthy');
+    expect(zoneBucket(z('attention')), 'attention');
+    expect(zoneBucket(z('critical')), 'attention');
+    expect(zoneBucket(z('healthy', online: false)), 'offline', reason: 'a stale status loses to offline');
+    expect(zoneBucket(z('unknown')), 'setup', reason: 'no plants or no reading yet');
+    expect(zoneBucket(z('healthy', deviceId: null)), 'setup', reason: 'no device');
+    expect(zoneBucket(z('Healthy', online: true)), 'healthy');
+  });
+
+  test('metricStats gives the numbers under each chart', () {
+    final t = DateTime(2026, 1, 1);
+    final readings = [
+      SensorReading(id: '1', timestamp: t, temperature: 20),
+      SensorReading(id: '2', timestamp: t, temperature: 30),
+      SensorReading(id: '3', timestamp: t, temperature: 25.25),
+      SensorReading(id: '4', timestamp: t, humidity: 50),
+    ];
+    final s = metricStats(readings, (r) => r.temperature, min: 22, max: 28);
+    expect(s, (avg: 25.1, min: 20.0, max: 30.0, inRange: 33));
+    expect(formatMetricStats(s, '°C'), 'Avg 25.1°C · low 20°C · high 30°C · in range 33% of the time');
+    expect(formatMetricStats(metricStats(readings, (r) => r.humidity), '%'), 'Avg 50% · low 50% · high 50%');
+    expect(metricStats(readings, (r) => r.moisture), isNull);
+    expect(formatMetricStats(null, '%'), isNull);
+  });
+
+  test('fixRows shows current → new, and fixUpdate writes only automation fields', () {
+    final fix = {'wateringThreshold': 40, 'wateringSchedule': ['07:00', '17:00'], 'autoLightingEnabled': true, 'hacked': 1};
+    expect(fixRows(fix, {'wateringThreshold': 30, 'wateringSchedule': '07:00'}), [
+      ('Moisture threshold', '30%', '40%'),
+      ('Watering times', '07:00', '07:00, 17:00'),
+      ('Auto lighting', 'Off', 'On'),
+    ]);
+    expect(fixRows({'wateringDuration': 600}, null), [('Watering duration', '—', '600 s')]);
+    expect(fixUpdate(fix), {
+      'wateringThreshold': 40, 'wateringSchedule': ['07:00', '17:00'], 'autoLightingEnabled': true, 'aiRecommended': true,
+    });
+  });
+
+  test('settingsChanged spots settings saved after the AI checked its fix', () {
+    final basis = {
+      'autoWateringEnabled': true, 'wateringThreshold': 40, 'wateringSchedule': ['07:00'], 'wateringDuration': 300,
+      'autoLightingEnabled': false, 'lightingSchedule': <String>[], 'autoFertilizingEnabled': false,
+      'fertilizingSchedule': <String>[], 'fertilizingDuration': null,
+    };
+    final saved = {'autoWateringEnabled': true, 'wateringThreshold': 40, 'wateringSchedule': '07:00', 'wateringDuration': 300, 'aiRecommended': true};
+    expect(settingsChanged(basis, saved), isFalse, reason: 'a legacy single string and missing fields match');
+    expect(settingsChanged(basis, {...saved, 'wateringSchedule': ['07:00', '07:05']}), isTrue);
+    expect(settingsChanged(basis, {...saved, 'wateringDuration': 60}), isTrue);
+    expect(settingsChanged(basis, null), isTrue, reason: 'the config was deleted');
+    expect(settingsChanged(null, saved), isFalse, reason: 'no basis to compare with');
   });
 }

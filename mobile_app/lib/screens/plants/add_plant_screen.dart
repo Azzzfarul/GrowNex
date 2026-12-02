@@ -13,6 +13,7 @@ import '../../services/firestore/plant_service.dart';
 import '../../services/photo_service.dart';
 import '../../utils/zone_fit.dart';
 import '../../theme.dart';
+import '../../widgets/ai_quota_note.dart';
 
 class AddPlantScreen extends StatefulWidget {
   final String zoneId;
@@ -43,6 +44,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
 
   bool _aiLoading = false;
   String _aiSource = '';           // '' | 'ai' | 'cache' | 'fallback' | 'error'
+  String? _aiReason;               // why it fell back: 'limit' | 'disabled' | 'error'
   String? _aiCommonName;
   String _aiConfidence = 'high';
   String? _aiCareNotes;
@@ -120,7 +122,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
     final species = _speciesCtrl.text.trim();
     if (species.length < 3) return;
     final seq = ++_suggestSeq;
-    setState(() => _aiLoading = true);
+    setState(() { _aiLoading = true; _aiReason = null; });
     try {
       final res = await const AiSummaryService().fetchPlantProfile({
         'species': species,
@@ -132,6 +134,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
       if (!mounted || seq != _suggestSeq) return;
       setState(() {
         _aiSource = res.source;
+        _aiReason = res.reason;
         if (p != null) {
           void fill(TextEditingController c, dynamic v) { if (v is num) c.text = v.toString(); }
           fill(_moistureMinCtrl, p['preferredMoistureMin']);
@@ -233,7 +236,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
             TextFormField(
               controller: _speciesCtrl,
               decoration: const InputDecoration(labelText: 'Species', hintText: 'e.g. basil'),
-              onChanged: (_) => setState(() { _aiSource = ''; _aiCommonName = null; _suggestSeq++; _aiLoading = false; }),
+              onChanged: (_) => setState(() { _aiSource = ''; _aiReason = null; _aiCommonName = null; _suggestSeq++; _aiLoading = false; }),
               validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter the plant species' : null,
             ),
             const SizedBox(height: 10),
@@ -257,6 +260,11 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
                   label: const Text('Suggest'),
                 ),
               ],
+            ),
+            const SizedBox(height: 4),
+            const Wrap(
+              spacing: 12,
+              children: [AiQuotaNote('identify', prefix: 'Identify: '), AiQuotaNote('profile', prefix: 'Suggest: ')],
             ),
             if (_idMatches?.isNotEmpty == true) ...[
               const SizedBox(height: 8),
@@ -372,6 +380,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
     final app = AppColors.of(context);
     final tt = Theme.of(context).textTheme;
     Text line(String text, [Color? color]) => Text(text, style: tt.bodySmall?.copyWith(color: color ?? cs.onSurfaceVariant));
+    if (_aiReason == 'limit') return line('${aiFallbackMessage('limit')} Enter the conditions manually.', cs.error);
     if (_aiSource == 'fallback' || _aiSource == 'error') {
       return line('Couldn’t fetch suggestions. Enter the conditions manually.');
     }

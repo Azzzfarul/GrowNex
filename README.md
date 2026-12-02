@@ -298,6 +298,6 @@ The firmware has no tests.
 - Composite indexes live in the Firebase console. The notifications list needs one on `notifications`
   (`userId` + `createdAt` desc); the first query logs a link that creates it.
 - Automation timers live in the server's memory. Restarting it mid-watering (including a `--watch` reload)
-  can leave an actuator on: a pump until the board's safety limit (20 min watering, 40 min fertilizer),
+  can leave an actuator on: a pump until the board's safety limit (20 min),
   the light until you switch it off.
 - See [`web_dashboard/README.md`](web_dashboard/README.md) for more detail on the dashboard's structure.
