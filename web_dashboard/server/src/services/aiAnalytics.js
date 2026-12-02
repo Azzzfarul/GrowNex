@@ -99,43 +99,101 @@ function dominantLightCondition(plants) {
 
 // ── analytics summary ───────────────────────────────────────────────────────
 
+// Bump when the summary prompt or its output shape changes, so the aiCache entries are regenerated.
+export const SUMMARY_V = 2
+
+// automation: { current: automationConfig|null, hasLight, hasFert, zoneType }
 export function buildSummaryMessages(input) {
   const system = [
-    'You are a concise plant-care assistant for an IoT grow system.',
-    "You receive time-bucketed sensor trends for one grow zone and the plants' preferred ranges.",
+    'You are a plant-care assistant for an IoT grow system.',
+    "You receive time-bucketed sensor trends for one grow zone, the plants' preferred ranges and the",
+    "zone's current automation settings. Be detailed but brief: every statement gives the numbers behind it.",
     'Return STRICT JSON only (no markdown, no prose) matching exactly:',
     '{',
-    '  "overview": string,        // 1-2 sentences on the overall situation',
-    '  "temperature": string,     // <=90 chars, what the temperature graph shows',
-    '  "humidity": string,        // <=90 chars',
-    '  "light": string,           // <=90 chars; if the light series is flat or empty say "Light sensor data isn\'t available yet."',
-    '  "moisture": string,        // <=90 chars',
-    '  "advice": [ { "severity": "info"|"warn"|"critical", "text": string } ]  // 0-4 short actionable items',
+    '  "overview": string,     // 2-3 sentences: the overall situation and the most important problem',
+    '  "temperature": string,  // <=200 chars: what the graph shows, with the average, low/high and when it left the preferred range',
+    '  "humidity": string,     // <=200 chars, same',
+    '  "light": string,        // <=200 chars; if the light series is flat or empty say "Light sensor data isn\'t available yet."',
+    '  "moisture": string,     // <=200 chars, same',
+    '  "advice": [ {           // 0-4 items, most serious first; only real problems or clear improvements',
+    '    "severity": "info"|"warn"|"critical",',
+    '    "problem": string,    // <=120 chars, the problem in plain words',
+    '    "detail": string,     // <=240 chars, why: the readings and the preferred range',
+    '    "steps": string[],    // 0-3 exact things the grower should do (<=160 chars each), with numbers and times',
+    '    "fix": object|null    // automation settings that would fix it, or null (see below)',
+    '  } ]',
     '}',
-    'Base every statement on the numbers provided. Never invent readings. Use plain language a hobby grower understands.',
+    'A "fix" may only change these automation fields, and only when the zone can do it:',
+    '  autoWateringEnabled (boolean), wateringThreshold (soil moisture %, irrigation fires below it),',
+    '  wateringSchedule (daily "HH:MM" list), wateringDuration (seconds, 60-900),',
+    '  autoLightingEnabled, lightingSchedule ("HH:MM–HH:MM" list)    -- only if hasLightingModule,',
+    '  autoFertilizingEnabled, fertilizingSchedule ("DDD HH:MM" list), fertilizingDuration (seconds, 60-900) -- only if hasFertilizerModule.',
+    'Include only the fields you change; a list replaces the current list, so repeat the times to keep.',
+    'Soil moisture problems are usually fixable (threshold, watering times, duration); light only with a lighting',
+    'module. Temperature and humidity have no actuator: set "fix" to null and give exact steps instead',
+    '(e.g. "Move the zone out of direct sun between 12:00 and 15:00"). When "fix" is set, "steps" may be empty.',
+    "Never water between 20:00 and 05:00. Base every statement on the numbers provided; never invent readings.",
+    'Use plain language a hobby grower understands.',
   ].join('\n')
 
+  const a = input.automation ?? {}
   const user = JSON.stringify({
     zoneName: input.zoneName ?? null,
+    zoneType: a.zoneType ?? null,
     timeRange: input.timeRange,          // 'today' = hourly buckets, '7days' = daily buckets
     labels: input.labels ?? [],
     series: input.series,                // { temperature:[], humidity:[], light:[], moisture:[] }
     preferredRanges: input.prefs ?? null,
     latest: input.latest ?? null,        // { temp, humid, light, moisture }
     plants: input.plants ?? [],
+    automation: {
+      hasLightingModule: !!a.hasLight,
+      hasFertilizerModule: !!a.hasFert,
+      current: a.current ? pickFixFields(a.current) : null,
+    },
     ruleBasedDraft: input.ruleResults ?? null,  // our deterministic text — refine it, don't just echo
   })
 
   return { system, user }
 }
 
-export function validateSummary(obj) {
+// The automation fields an analytics "fix" may change (a subset of the automationConfig doc).
+export const FIX_FIELDS = [
+  'autoWateringEnabled', 'wateringThreshold', 'wateringSchedule', 'wateringDuration',
+  'autoLightingEnabled', 'lightingSchedule',
+  'autoFertilizingEnabled', 'fertilizingSchedule', 'fertilizingDuration',
+]
+const SCHEDULE_FIELDS = ['wateringSchedule', 'lightingSchedule', 'fertilizingSchedule']
+// The config's values in the plan's form: lists for schedules (older configs hold one string), null for unset.
+export function pickFixFields(cfg) {
+  return Object.fromEntries(FIX_FIELDS.map(f => [f,
+    SCHEDULE_FIELDS.includes(f) ? [].concat(cfg?.[f] ?? []) : f.startsWith('auto') ? !!cfg?.[f] : cfg?.[f] ?? null]))
+}
+
+// Checks a model-proposed fix against the same rules as an automation plan (validatePlan), applied to
+// the current config with the fix merged in. Returns only the proposed fields that end up different
+// from the current config, or null when nothing would change. ctx: { current, hasLight, hasFert, plants, zoneType }
+export function validateFix(fix, { current, ...ctx }) {
+  if (!fix || typeof fix !== 'object' || Array.isArray(fix)) return null
+  const proposed = FIX_FIELDS.filter(f => f in fix)
+  if (!proposed.length) return null
+  const cur = pickFixFields(current)
+  const { plan } = validatePlan({ plan: { ...cur, ...Object.fromEntries(proposed.map(f => [f, fix[f]])) } }, ctx)
+  const changes = {}
+  for (const f of proposed) {
+    if (JSON.stringify(plan[f]) !== JSON.stringify(cur[f])) changes[f] = plan[f]
+  }
+  return Object.keys(changes).length ? changes : null
+}
+
+// ctx (for fixes): { current, hasLight, hasFert, plants, zoneType }; without it every fix is dropped.
+export function validateSummary(obj, ctx = null) {
   const summaries = {
-    overview:    str(obj?.overview, 240),
-    temperature: str(obj?.temperature, 120),
-    humidity:    str(obj?.humidity, 120),
-    light:       str(obj?.light, 120),
-    moisture:    str(obj?.moisture, 120),
+    overview:    str(obj?.overview, 400),
+    temperature: str(obj?.temperature, 240),
+    humidity:    str(obj?.humidity, 240),
+    light:       str(obj?.light, 240),
+    moisture:    str(obj?.moisture, 240),
   }
   for (const k of Object.keys(summaries)) {
     if (!summaries[k]) throw new Error(`AI summary missing field: ${k}`)
@@ -145,9 +203,12 @@ export function validateSummary(obj) {
         .slice(0, 4)
         .map(a => ({
           severity: ['info', 'warn', 'critical'].includes(a?.severity) ? a.severity : 'info',
-          text: str(a?.text, 200),
+          problem: str(a?.problem ?? a?.text, 160),
+          detail: str(a?.detail, 300),
+          steps: (Array.isArray(a?.steps) ? a.steps : []).map(s => str(s, 200)).filter(Boolean).slice(0, 3),
+          fix: ctx ? validateFix(a?.fix, ctx) : null,
         }))
-        .filter(a => a.text)
+        .filter(a => a.problem)
     : []
   return { summaries, advice }
 }
@@ -169,7 +230,7 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
     '    "lightingSchedule": string[],        // daily on–off windows "HH:MM–HH:MM", usually 1, at most 2',
     '    "autoFertilizingEnabled": boolean,   // false if the zone has no fertilizer module',
     '    "fertilizingSchedule": string[],     // weekly times "DDD HH:MM" e.g. "MON 06:00", 0-3 entries',
-    '    "fertilizingDuration": number|null   // seconds, 60-1800',
+    '    "fertilizingDuration": number|null   // seconds, 60-900',
     '  },',
     '  "rationale": [ { "field": string, "text": string } ]  // one short reason per field you set',
     '}',
@@ -246,7 +307,7 @@ export function validatePlan(obj, { hasLight, hasFert, plants, zoneType }) {
   wateringDuration = wateringDuration != null ? clamp(Math.round(wateringDuration), 60, 900) : 300
 
   let fertilizingDuration = num(p.fertilizingDuration)
-  fertilizingDuration = fertilizingDuration != null ? clamp(Math.round(fertilizingDuration), 60, 1800) : null
+  fertilizingDuration = fertilizingDuration != null ? clamp(Math.round(fertilizingDuration), 60, 900) : null
 
   // Lists (a single string is accepted too); safe defaults when a module exists but nothing valid came back.
   const wateringSchedule = droughtTolerant(plants) ? []

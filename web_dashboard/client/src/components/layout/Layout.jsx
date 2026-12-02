@@ -12,7 +12,7 @@ export default function Layout() {
   return (
     <NotificationsProvider>
       <div className="flex h-screen bg-surface-container">
-        <Sidebar onAddZone={openAddZone} />
+        <Sidebar />
         <main className="flex-1 min-w-0 overflow-y-auto bg-surface sm:my-2 sm:mr-2 sm:rounded-3xl">
           <div className="max-w-[1400px] mx-auto px-4 sm:px-6 xl:px-10 pb-12">
             <Outlet context={{ openAddZone }} />

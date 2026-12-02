@@ -11,8 +11,10 @@ import '../../models/zone_model.dart';
 import '../../services/ai_summary_service.dart';
 import '../../services/firestore/zone_service.dart';
 import '../../utils/analytics.dart';
+import '../../utils/automation_fix.dart';
 import '../../utils/plant_health.dart';
 import '../../theme.dart';
+import '../../widgets/ai_quota_note.dart';
 import '../../widgets/status_label.dart';
 
 List<FlSpot> _toSpots(List<({String label, double? value})> entries) {
@@ -56,9 +58,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   List<Plant>         _plants          = [];
   bool                _loadingZones    = true;
   bool                _loadingReadings = false;
-  Map<String, String?> _aiSummaries    = {};
-  String              _aiSource        = 'fallback';
-  List<Advice>        _aiAdvice        = [];
+  AiSummaryResult?    _ai;                       // the AI analysis, once one is loaded
+  bool                _showAi          = true;   // AI analysis or the built-in summary, once both exist
+  bool                _aiLoading       = false;
+  String?             _aiError;
+  Set<int>            _applied         = {};     // indexes of advice whose fix was applied
 
   StreamSubscription<List<Zone>>? _zonesSub;
   int _fetchSeq = 0;  // latest _fetchData call; older responses are dropped
@@ -90,9 +94,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final seq = ++_fetchSeq;
     setState(() {
       _loadingReadings = true;
-      _aiSummaries = {};  // don't show the previous zone's AI text while loading
-      _aiSource = 'fallback';
-      _aiAdvice = [];
+      _ai = null;  // don't show the previous zone's AI text while loading
+      _aiError = null;
+      _aiLoading = false;
+      _applied = {};
     });
 
     final cutoff = _timeRange == 'today'
@@ -118,7 +123,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         _plants          = plantResults.expand((l) => l).toList();
         _loadingReadings = false;
       });
-      _loadAiSummaries(seq);
+      _loadAiSummaries(seq, cacheOnly: true);
     } catch (e) {
       debugPrint('Analytics load failed: $e');
       if (!mounted || seq != _fetchSeq) return;
@@ -130,15 +135,32 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     }
   }
 
-  /// One server call for the whole AI summary. Any failure leaves the maps empty
-  /// and the UI shows the rule-based describeTrend / buildOverviewSummary output.
-  Future<void> _loadAiSummaries(int seq) async {
-    if (_selectedZoneId == 'all') {
-      if (mounted) setState(() { _aiSummaries = {}; _aiSource = 'fallback'; _aiAdvice = []; });
-      return;
-    }
+  /// The AI analysis for what's loaded. cacheOnly (on load): only one already saved for exactly
+  /// these readings and settings, free and with no model call; otherwise (the button) a new one,
+  /// which uses one of today's AI analyses. Any failure keeps the built-in summary.
+  Future<void> _loadAiSummaries(int seq, {bool cacheOnly = false}) async {
+    final payload = _aiPayload();
+    if (payload == null) return;
+    if (!cacheOnly) setState(() { _aiLoading = true; _aiError = null; });
+    final result = await const AiSummaryService().fetchSummary({...payload, if (cacheOnly) 'cacheOnly': true});
+    if (!mounted || seq != _fetchSeq) return;
+    setState(() {
+      _aiLoading = false;
+      if (result.isAi) {
+        _ai = result;
+        _showAi = true;
+        _applied = {};
+      } else if (!cacheOnly) {
+        _aiError = aiFallbackMessage(result.reason);
+      }
+    });
+  }
+
+  /// The AI request for the selected zone, or null for All zones. Web: aiPayload in AnalyticsPage.jsx.
+  Map<String, dynamic>? _aiPayload() {
+    if (_selectedZoneId == 'all') return null;
     final zoneMatch = _zones.where((z) => z.id == _selectedZoneId);
-    if (zoneMatch.isEmpty) return;
+    if (zoneMatch.isEmpty) return null;
     final zone = zoneMatch.first;
 
     final tempEntries  = groupByTime(_readings, _timeRange, (r) => r.temperature);
@@ -156,7 +178,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
     Map<String, num?> prefMap(({num? min, num? max}) p) => {'min': p.min, 'max': p.max};
 
-    final payload = <String, dynamic>{
+    return <String, dynamic>{
       'zoneId': _selectedZoneId,
       'timeRange': _timeRange,
       'labels': tempEntries.map((e) => e.label).toList(),
@@ -184,14 +206,74 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         'moisture': mRes.text,
       },
     };
+  }
 
-    final result = await const AiSummaryService().fetchSummary(payload);
-    if (!mounted || seq != _fetchSeq) return;
-    setState(() {
-      _aiSummaries = result.summaries ?? {};
-      _aiSource = result.source;
-      _aiAdvice = result.advice;
-    });
+  /// "Fix with AI": shows current → new from the zone's saved automation, writes it once confirmed.
+  Future<void> _openFix(int index, Advice advice) async {
+    final zoneId = _selectedZoneId;
+    final ref = _db.collection('automationConfig').doc(zoneId);
+    final messenger = ScaffoldMessenger.of(context);
+    Map<String, dynamic>? current;
+    try {
+      current = (await ref.get()).data();
+    } catch (e) {
+      debugPrint('Loading automation failed: $e');
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't load this zone's automation settings. Try again.")));
+      return;
+    }
+    if (!mounted || zoneId != _selectedZoneId) return;
+    final rows = fixRows(advice.fix, current);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final tt = Theme.of(ctx).textTheme;
+        final cs = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: const Icon(Icons.auto_fix_high),
+          title: const Text('Apply this fix?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("${advice.problem} This changes the zone's automation:",
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 12),
+                for (final (label, now, next) in rows)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: tt.labelLarge),
+                        Text.rich(TextSpan(children: [
+                          TextSpan(text: now, style: TextStyle(color: cs.onSurfaceVariant)),
+                          const TextSpan(text: '  →  '),
+                          TextSpan(text: next, style: TextStyle(fontWeight: FontWeight.w600, color: cs.primary)),
+                        ])),
+                      ],
+                    ),
+                  ),
+                Text("You can change it again any time in the zone's Automation tab.",
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Apply')),
+          ],
+        );
+      },
+    );
+    if (ok != true) return;
+    try {
+      await ref.set(fixUpdate(advice.fix), SetOptions(merge: true));
+      if (mounted && zoneId == _selectedZoneId) setState(() => _applied = {..._applied, index});
+    } catch (e) {
+      debugPrint('Applying the fix failed: $e');
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't save the change. Check your connection and try again.")));
+    }
   }
 
   void _onZoneChanged(String id) {
@@ -276,6 +358,27 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
     final cs = Theme.of(context).colorScheme;
 
+    // The AI analysis, when there is one and the user hasn't switched back to the built-in summary
+    final hasAi    = _ai?.isAi ?? false;
+    final aiActive = hasAi && _showAi;
+    final aiMap    = aiActive ? _ai!.summaries! : const <String, String>{};
+    final aiAdvice = aiActive ? _ai!.advice : const <Advice>[];
+
+    // The trend line, then the numbers behind it (average, low, high, time in range)
+    Widget caption(String kind, num? Function(SensorReading) sel, String unit, ({num? min, num? max}) pref) {
+      final stats = formatMetricStats(metricStats(_readings, sel, min: pref.min, max: pref.max), unit);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SummaryLine(dense: true, text: aiMap[kind] ?? graphRes[kind]!.text, isAi: aiMap[kind] != null),
+          if (stats != null) ...[
+            const SizedBox(height: 4),
+            Text(stats, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ],
+        ],
+      );
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -345,21 +448,60 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           ),
           const SizedBox(height: 20),
 
-          // AI Summary
+          // Summary: built-in, or the AI analysis the user asked for
           _SectionCard(
-            title: 'AI Summary',
+            title: 'Summary',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SummaryLine(
-                  text: _aiSummaries['overview'] ?? overviewRes.text,
-                  isAi: _aiSummaries['overview'] != null,
-                ),
-                if (_aiSource != 'fallback' && _aiAdvice.isNotEmpty) ...[
+                if (selectedZone != null) ...[
+                  if (hasAi)
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Built-in')),
+                          ButtonSegment(value: true, label: Text('AI analysis')),
+                        ],
+                        selected: {_showAi},
+                        onSelectionChanged: (v) => setState(() => _showAi = v.first),
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: _aiLoading || _loadingReadings ? null : () => _loadAiSummaries(_fetchSeq),
+                          icon: const Icon(Icons.auto_awesome, size: 18),
+                          label: Text(_aiLoading ? 'Analysing…' : 'Get AI analysis'),
+                        ),
+                        const AiQuotaNote('summary'),
+                      ],
+                    ),
+                  if (_aiError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_aiError!, style: tt.bodySmall?.copyWith(color: cs.error)),
+                  ],
                   const SizedBox(height: 12),
-                  ...List.generate(_aiAdvice.length, (i) => Padding(
-                    padding: EdgeInsets.only(bottom: i < _aiAdvice.length - 1 ? 8 : 0),
-                    child: _AdviceTile(advice: _aiAdvice[i]),
+                ],
+                _SummaryLine(
+                  text: aiMap['overview'] ?? overviewRes.text,
+                  isAi: aiMap['overview'] != null,
+                ),
+                if (aiActive) ...[
+                  const SizedBox(height: 12),
+                  if (aiAdvice.isEmpty)
+                    Text('Nothing needs changing right now.', style: TextStyle(color: cs.onSurfaceVariant)),
+                  ...List.generate(aiAdvice.length, (i) => Padding(
+                    padding: EdgeInsets.only(bottom: i < aiAdvice.length - 1 ? 8 : 0),
+                    child: _AdviceTile(
+                      advice: aiAdvice[i],
+                      applied: _applied.contains(i),
+                      onFix: () => _openFix(i, aiAdvice[i]),
+                    ),
                   )),
                 ] else if (selectedZone != null && insights.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -381,41 +523,25 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           else ...[
             _ChartCard(
               title: 'Temperature (°C)',
-              caption: _SummaryLine(
-                dense: true,
-                text: _aiSummaries['temperature'] ?? graphRes['temperature']!.text,
-                isAi: _aiSummaries['temperature'] != null,
-              ),
+              caption: caption('temperature', (r) => r.temperature, '°C', tempP),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.temperature), series[1]),
             ),
             const SizedBox(height: 12),
             _ChartCard(
               title: 'Humidity (%)',
-              caption: _SummaryLine(
-                dense: true,
-                text: _aiSummaries['humidity'] ?? graphRes['humidity']!.text,
-                isAi: _aiSummaries['humidity'] != null,
-              ),
+              caption: caption('humidity', (r) => r.humidity, '%', humidP),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.humidity), series[2]),
             ),
             const SizedBox(height: 12),
             _ChartCard(
               title: 'Light (%)',
-              caption: _SummaryLine(
-                dense: true,
-                text: _aiSummaries['light'] ?? graphRes['light']!.text,
-                isAi: _aiSummaries['light'] != null,
-              ),
+              caption: caption('light', (r) => r.lightLevel, '%', (min: null, max: null)),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.lightLevel), series[3]),
             ),
             const SizedBox(height: 12),
             _ChartCard(
               title: 'Soil Moisture (%)',
-              caption: _SummaryLine(
-                dense: true,
-                text: _aiSummaries['moisture'] ?? graphRes['moisture']!.text,
-                isAi: _aiSummaries['moisture'] != null,
-              ),
+              caption: caption('moisture', (r) => r.moisture, '%', moistP),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.moisture), series[0]),
             ),
             const SizedBox(height: 20),
@@ -813,10 +939,14 @@ class _InsightTile extends StatelessWidget {
   }
 }
 
+/// One AI advice item: the problem, why, what to do, and "Fix with AI" when automation can fix it.
+/// Web: AdviceCard in AnalyticsPage.jsx.
 class _AdviceTile extends StatelessWidget {
   final Advice advice;
+  final bool applied;
+  final VoidCallback onFix;
 
-  const _AdviceTile({required this.advice});
+  const _AdviceTile({required this.advice, required this.applied, required this.onFix});
 
   @override
   Widget build(BuildContext context) {
@@ -842,7 +972,37 @@ class _AdviceTile extends StatelessWidget {
         children: [
           Icon(icon, size: 20, color: fg),
           const SizedBox(width: 8),
-          Expanded(child: Text(advice.text, style: tt.bodyMedium?.copyWith(color: fg))),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(advice.problem, style: tt.titleSmall?.copyWith(color: fg)),
+                if (advice.detail != null) ...[
+                  const SizedBox(height: 4),
+                  Text(advice.detail!, style: tt.bodySmall?.copyWith(color: fg)),
+                ],
+                for (var i = 0; i < advice.steps.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('${i + 1}. ${advice.steps[i]}', style: tt.bodySmall?.copyWith(color: fg)),
+                  ),
+                if (advice.fix != null) ...[
+                  const SizedBox(height: 10),
+                  applied
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.check, size: 18, color: fg),
+                          const SizedBox(width: 4),
+                          Text('Applied to automation', style: tt.labelLarge?.copyWith(color: fg)),
+                        ])
+                      : FilledButton.icon(
+                          onPressed: onFix,
+                          icon: const Icon(Icons.auto_fix_high, size: 18),
+                          label: const Text('Fix with AI'),
+                        ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

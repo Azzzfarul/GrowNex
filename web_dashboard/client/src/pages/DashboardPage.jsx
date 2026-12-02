@@ -9,6 +9,7 @@ import StatusLabel from '../components/ui/StatusLabel'
 import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
+import { zoneBucket } from '../lib/analytics'
 
 const STATUS_ORDER = { critical: 0, attention: 1 }
 const SEVERITY = {
@@ -30,15 +31,28 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
-function StatTile({ icon, label, value, tone }) {
+// The four tiles add up to the zone count (zoneBucket puts each zone in one); a tile with zones is
+// tinted, and clicking it filters the zone list.
+const TILES = [
+  { key: 'healthy',   icon: 'check_circle', label: 'Healthy',        tone: 'bg-primary-container text-on-primary-container' },
+  { key: 'attention', icon: 'warning',      label: 'Need attention', tone: 'bg-warning-container text-on-warning-container' },
+  { key: 'offline',   icon: 'cloud_off',    label: 'Offline',        tone: 'bg-error-container text-on-error-container' },
+  { key: 'setup',     icon: 'pending',      label: 'Not set up',     tone: 'bg-secondary-container text-on-secondary-container' },
+]
+
+function StatTile({ icon, label, value, tone, selected, onClick }) {
   return (
-    <div className={`rounded-xl p-4 flex items-center gap-4 ${tone}`}>
+    <button
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`state-layer rounded-xl p-4 flex items-center gap-4 text-left transition-shadow ${value ? tone : 'bg-surface-container-high text-on-surface'} ${selected ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface' : ''}`}
+    >
       <span className="grid place-items-center w-12 h-12 rounded-full bg-surface/40"><Icon name={icon} filled /></span>
       <div>
         <p className="text-headline-md leading-none">{value}</p>
         <p className="text-label-lg mt-1 opacity-90">{label}</p>
       </div>
-    </div>
+    </button>
   )
 }
 
@@ -135,6 +149,7 @@ export default function DashboardPage() {
   const { openAddZone } = useOutletContext()
   const [zones, setZones] = useState([])
   const [loading, setLoading] = useState(true)
+  const [filter, setFilter] = useState(null)   // a TILES key, or null for every zone
 
   useEffect(() => {
     if (!user) return
@@ -150,10 +165,10 @@ export default function DashboardPage() {
     return unsub
   }, [user])
 
-  const healthyZones = zones.filter((z) => z.status?.toLowerCase().includes('healthy')).length
-  const attentionZones = zones.filter((z) => ['attention', 'critical'].includes(z.status)).length
-  const offlineZones = zones.filter((z) => z.deviceId && z.deviceOnline === false).length
-  const sorted = [...zones].sort((a, b) => (STATUS_ORDER[a.status] ?? 2) - (STATUS_ORDER[b.status] ?? 2))
+  const counts = Object.fromEntries(TILES.map(t => [t.key, 0]))
+  zones.forEach((z) => { counts[zoneBucket(z)]++ })
+  const shown = filter ? zones.filter((z) => zoneBucket(z) === filter) : zones
+  const sorted = [...shown].sort((a, b) => (STATUS_ORDER[a.status] ?? 2) - (STATUS_ORDER[b.status] ?? 2))
   const name = user?.displayName?.split(' ')[0]
 
   return (
@@ -166,19 +181,22 @@ export default function DashboardPage() {
       {loading ? <Loading /> : (
         <>
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
-            <StatTile icon="potted_plant" label="Zones" value={zones.length} tone="bg-surface-container-high text-on-surface" />
-            <StatTile icon="check_circle" label="Healthy" value={healthyZones} tone="bg-primary-container text-on-primary-container" />
-            <StatTile icon="warning" label="Need attention" value={attentionZones}
-              tone={attentionZones ? 'bg-warning-container text-on-warning-container' : 'bg-surface-container-high text-on-surface'} />
-            <StatTile icon="cloud_off" label="Devices offline" value={offlineZones}
-              tone={offlineZones ? 'bg-error-container text-on-error-container' : 'bg-surface-container-high text-on-surface'} />
+            {TILES.map((t) => (
+              <StatTile key={t.key} {...t} value={counts[t.key]} selected={filter === t.key}
+                onClick={() => setFilter(filter === t.key ? null : t.key)} />
+            ))}
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <section>
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-title-lg text-on-surface">Zones</h2>
-                {zones.length > 0 && <Link to="/plants" className="btn-text btn-sm">Manage zones<Icon name="arrow_forward" /></Link>}
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="text-title-lg text-on-surface">
+                  {filter ? `${TILES.find(t => t.key === filter).label} zones` : 'Zones'}
+                  <span className="text-on-surface-variant"> · {shown.length} of {zones.length}</span>
+                </h2>
+                {filter
+                  ? <button onClick={() => setFilter(null)} className="btn-text btn-sm"><Icon name="close" />Show all</button>
+                  : zones.length > 0 && <Link to="/plants" className="btn-text btn-sm">Manage zones<Icon name="arrow_forward" /></Link>}
               </div>
               {zones.length === 0 ? (
                 <EmptyState
@@ -187,6 +205,8 @@ export default function DashboardPage() {
                   body="Create a zone, then assign a sensor node to see live readings and alerts here."
                   action={<button onClick={openAddZone} className="btn-filled"><Icon name="add" />New zone</button>}
                 />
+              ) : sorted.length === 0 ? (
+                <p className="text-body-md text-on-surface-variant">No zones here right now.</p>
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
                   {sorted.map((zone) => <ZoneCard key={zone.id} zone={zone} />)}

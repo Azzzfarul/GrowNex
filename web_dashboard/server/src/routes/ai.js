@@ -6,14 +6,14 @@ import { getStorage } from 'firebase-admin/storage'
 import verifyToken from '../middleware/verifyToken.js'
 import { aiEnabled, chatJson } from '../services/aiClient.js'
 import {
-  buildSummaryMessages, validateSummary,
+  buildSummaryMessages, validateSummary, SUMMARY_V, pickFixFields,
   buildPlanMessages, validatePlan, fallbackPlan,
 } from '../services/aiAnalytics.js'
 import { buildPlantProfileMessages, validatePlantProfile } from '../services/aiPlant.js'
 import { diagnosePlantImage, isJpeg, MAX_IMAGE_BYTES } from '../services/aiVision.js'
 import { isMember } from '../services/zoneMembers.js'
 import { identifyPlant, isPlantPhoto } from '../services/plantId.js'
-import { reserveDiagnosis } from '../services/diagnosisQuota.js'
+import { reserveAi, aiUsage } from '../services/aiQuota.js'
 
 const router = Router()
 const TTL_MS = parseInt(process.env.AI_CACHE_TTL_MS || '1800000')
@@ -26,6 +26,26 @@ async function loadOwnedZone(db, zoneId, uid) {
   return snap
 }
 
+const loadPlants = async (db, zoneId) =>
+  (await db.collection('plants').where('zoneId', '==', zoneId).get()).docs.map(d => ({ id: d.id, ...d.data() }))
+
+// The zone's automation config and its relay node's modules: what an automation plan or an
+// analytics fix starts from.
+async function loadAutomationContext(db, zone) {
+  const deviceId = zone.data().deviceId
+  const [dev, cfg] = await Promise.all([
+    deviceId ? db.collection('devices').doc(deviceId).get() : null,
+    db.collection('automationConfig').doc(zone.id).get(),
+  ])
+  const device = dev?.exists ? dev.data() : {}
+  return {
+    current: cfg.exists ? cfg.data() : null,
+    hasLight: !!device.hasLightingModule,
+    hasFert: !!device.hasFertilizerModule,
+    zoneType: zone.data().zoneType,
+  }
+}
+
 function round1(arr) {
   return Array.isArray(arr)
     ? arr.map(v => (typeof v === 'number' && isFinite(v) ? Math.round(v * 10) / 10 : null))
@@ -33,8 +53,12 @@ function round1(arr) {
 }
 
 // ── POST /api/ai/analytics-summary ──────────────────────────────────────────
-// Body: { zoneId, timeRange, labels, series, prefs, latest, plants, ruleResults }
-// Returns: { source: 'ai'|'cache'|'fallback', summaries: {...}|null, advice: [] }
+// Body: { zoneId, timeRange, labels, series, prefs, latest, plants, ruleResults, cacheOnly? }
+// Returns: { source: 'ai'|'cache'|'fallback'|'none', summaries: {...}|null, advice: [], reason?, remaining? }
+// advice: [{ severity, problem, detail, steps[], fix: {automation fields}|null }]. A fix is only a
+// suggestion: the client shows it and writes automationConfig after the user confirms.
+// cacheOnly: answer from the cache or with source 'none'; never calls the model or uses the quota
+// (the apps show a saved AI analysis on load, and ask for a new one only on a button press).
 router.post('/analytics-summary', verifyToken, async (req, res) => {
   try {
     const db = getFirestore()
@@ -46,6 +70,7 @@ router.post('/analytics-summary', verifyToken, async (req, res) => {
 
     const zone = await loadOwnedZone(db, zoneId, req.user.uid)
     if (!zone) return res.status(403).json({ error: 'Forbidden' })
+    const empty = { summaries: null, advice: [] }
 
     const series = {
       temperature: round1(body.series?.temperature),
@@ -58,11 +83,17 @@ router.post('/analytics-summary', verifyToken, async (req, res) => {
     const hasSeries = Object.values(series).some(arr => arr.some(v => v != null))
     const hasLatest = body.latest && Object.values(body.latest).some(v => v != null)
     if (!hasSeries && !hasLatest) {
-      return res.json({ source: 'fallback', summaries: null, advice: [] })
+      return res.json({ source: 'fallback', ...empty })
     }
 
+    // The automation the fixes start from. Part of the cache key, so a fix that was applied (or any
+    // other settings change) gets a fresh analysis instead of the same advice again.
+    const automation = await loadAutomationContext(db, zone)
     const inputHash = createHash('sha256')
-      .update(JSON.stringify({ series, prefs: body.prefs ?? null, latest: body.latest ?? null, timeRange, model: MODEL }))
+      .update(JSON.stringify({
+        v: SUMMARY_V, series, prefs: body.prefs ?? null, latest: body.latest ?? null, timeRange, model: MODEL,
+        automation: { ...automation, current: automation.current ? pickFixFields(automation.current) : null },
+      }))
       .digest('hex')
 
     const cacheRef = db.collection('zones').doc(zoneId).collection('aiCache').doc(timeRange)
@@ -74,18 +105,21 @@ router.post('/analytics-summary', verifyToken, async (req, res) => {
       }
     }
 
-    if (!aiEnabled()) {
-      return res.json({ source: 'fallback', summaries: null, advice: [] })
-    }
+    if (body.cacheOnly) return res.json({ source: 'none', ...empty })
+    if (!aiEnabled()) return res.json({ source: 'fallback', reason: 'disabled', ...empty })
+
+    const quota = await reserveAi(db, req.user.uid, 'summary').catch(() => null)
+    if (!quota?.ok) return res.json({ source: 'fallback', reason: quota ? 'limit' : 'error', remaining: 0, ...empty })
 
     try {
-      const { system, user } = buildSummaryMessages({ ...body, series, zoneName: zone.data().zoneName })
-      const payload = validateSummary(await chatJson({ system, user, maxTokens: 700 }))
+      const { system, user } = buildSummaryMessages({ ...body, series, zoneName: zone.data().zoneName, automation })
+      const plants = await loadPlants(db, zoneId)
+      const payload = validateSummary(await chatJson({ system, user, maxTokens: 1400 }), { ...automation, plants })
       await cacheRef.set({ inputHash, generatedAt: Date.now(), payload })
-      return res.json({ source: 'ai', ...payload })
+      return res.json({ source: 'ai', remaining: quota.remaining, ...payload })
     } catch (aiErr) {
       console.warn('[ai] analytics-summary fallback:', aiErr.message)
-      return res.json({ source: 'fallback', summaries: null, advice: [] })
+      return res.json({ source: 'fallback', reason: 'error', remaining: quota.remaining, ...empty })
     }
   } catch (err) {
     res.status(500).json({ error: err.message })
@@ -105,37 +139,28 @@ router.post('/automation-plan', verifyToken, async (req, res) => {
     const zone = await loadOwnedZone(db, zoneId, req.user.uid)
     if (!zone) return res.status(403).json({ error: 'Forbidden' })
 
-    const plantsSnap = await db.collection('plants').where('zoneId', '==', zoneId).get()
-    const plants = plantsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-
-    let device = { hasLightingModule: false, hasFertilizerModule: false }
-    const deviceId = zone.data().deviceId
-    if (deviceId) {
-      const dev = await db.collection('devices').doc(deviceId).get()
-      if (dev.exists) device = dev.data()
-    }
-    const hasLight = !!device.hasLightingModule
-    const hasFert  = !!device.hasFertilizerModule
-
-    const cfgSnap = await db.collection('automationConfig').doc(zoneId).get()
-    const current = cfgSnap.exists ? cfgSnap.data() : null
+    const plants = await loadPlants(db, zoneId)
+    const { current, hasLight, hasFert, zoneType } = await loadAutomationContext(db, zone)
     const latest = {
       latestTemp: zone.data().latestTemp ?? null,
       latestHumid: zone.data().latestHumid ?? null,
       latestMoisture: zone.data().latestMoisture ?? null,
     }
+    const fallback = (reason, remaining) =>
+      res.json({ source: 'fallback', reason, remaining, plan: fallbackPlan(plants, { hasLight, hasFert }), rationale: [] })
 
-    if (!aiEnabled()) {
-      return res.json({ source: 'fallback', plan: fallbackPlan(plants, { hasLight, hasFert }), rationale: [] })
-    }
+    if (!aiEnabled()) return fallback('disabled')
+    const quota = await reserveAi(db, req.user.uid, 'plan').catch(() => null)
+    if (!quota?.ok) return fallback(quota ? 'limit' : 'error', 0)
 
     try {
-      const { system, user } = buildPlanMessages({ plants, device, latest, current, zoneType: zone.data().zoneType })
-      const { plan, rationale } = validatePlan(await chatJson({ system, user, maxTokens: 700 }), { hasLight, hasFert, plants, zoneType: zone.data().zoneType })
-      return res.json({ source: 'ai', plan, rationale })
+      const device = { hasLightingModule: hasLight, hasFertilizerModule: hasFert }
+      const { system, user } = buildPlanMessages({ plants, device, latest, current, zoneType })
+      const { plan, rationale } = validatePlan(await chatJson({ system, user, maxTokens: 700 }), { hasLight, hasFert, plants, zoneType })
+      return res.json({ source: 'ai', remaining: quota.remaining, plan, rationale })
     } catch (aiErr) {
       console.warn('[ai] automation-plan fallback:', aiErr.message)
-      return res.json({ source: 'fallback', plan: fallbackPlan(plants, { hasLight, hasFert }), rationale: [] })
+      return fallback('error', quota.remaining)
     }
   } catch (err) {
     res.status(500).json({ error: err.message })
@@ -161,16 +186,18 @@ router.post('/plant-profile', verifyToken, async (req, res) => {
       return res.json({ source: 'cache', profile: cached.data().profile })
     }
 
-    if (!aiEnabled()) return res.json({ source: 'fallback', profile: null })
+    if (!aiEnabled()) return res.json({ source: 'fallback', reason: 'disabled', profile: null })
+    const quota = await reserveAi(db, req.user.uid, 'profile').catch(() => null)
+    if (!quota?.ok) return res.json({ source: 'fallback', reason: quota ? 'limit' : 'error', remaining: 0, profile: null })
 
     try {
       const { system, user } = buildPlantProfileMessages({ species, zoneType })
       const { profile } = validatePlantProfile(await chatJson({ system, user, maxTokens: 800 }), { species })
       await cacheRef.set({ v: PROFILE_V, model: MODEL, generatedAt: Date.now(), species, zoneType, profile })
-      return res.json({ source: 'ai', profile })
+      return res.json({ source: 'ai', remaining: quota.remaining, profile })
     } catch (aiErr) {
       console.warn('[ai] plant-profile fallback:', aiErr.message)
-      return res.json({ source: 'fallback', profile: null })
+      return res.json({ source: 'fallback', reason: 'error', remaining: quota.remaining, profile: null })
     }
   } catch (err) {
     res.status(500).json({ error: err.message })
@@ -231,13 +258,13 @@ router.post('/plant-diagnosis', verifyToken, async (req, res) => {
       return res.json({ source: 'fallback', reason: 'disabled' })
     }
 
-    const allowed = await reserveDiagnosis(db, uid).catch((e) => {
+    const quota = await reserveAi(db, uid, 'diagnosis').catch((e) => {
       console.warn('[ai] plant-diagnosis quota check failed:', e.message)
       return null
     })
-    if (!allowed) {
+    if (!quota?.ok) {
       await discard()
-      return res.json({ source: 'fallback', reason: allowed === false ? 'limit' : 'error' })
+      return res.json({ source: 'fallback', reason: quota ? 'limit' : 'error' })
     }
 
     let doc
@@ -300,7 +327,7 @@ router.post('/plant-diagnosis', verifyToken, async (req, res) => {
       console.warn('[ai] plant-diagnosis prune failed:', e.message)
     }
 
-    return res.json({ source: 'ai', diagnosis: { id: diagnosisId, ...doc, createdAt: new Date().toISOString() } })
+    return res.json({ source: 'ai', remaining: quota.remaining, diagnosis: { id: diagnosisId, ...doc, createdAt: new Date().toISOString() } })
   } catch (err) {
     res.status(500).json({ error: err.message })
   }
@@ -308,18 +335,31 @@ router.post('/plant-diagnosis', verifyToken, async (req, res) => {
 
 // ── POST /api/ai/identify-plant ────────────────────────────────────────────
 // Body: the photo itself (Content-Type image/jpeg or image/png, ≤ 4 MB).
-// → { source: 'plantnet', results: [{ species, commonName, score }] } (best first, [] = no match),
-//   or { source: 'unavailable', results: [] } without PLANTNET_API_KEY.
-// shortcut: no per-user limit, so one user can spend the shared 500/day; add one if that happens.
+// → { source: 'plantnet', results: [{ species, commonName, score }], remaining } (best first, [] = no match),
+//   { source: 'unavailable', results: [] } without PLANTNET_API_KEY, or 429 { reason: 'limit' } when
+//   the user's daily identifications are used up (they share Pl@ntNet's 500/day).
 router.post('/identify-plant', verifyToken, express.raw({ type: ['image/jpeg', 'image/png'], limit: '4mb' }), async (req, res) => {
   if (!isPlantPhoto(req.body)) return res.status(400).json({ error: 'Send a JPEG or PNG photo.' })
   const key = process.env.PLANTNET_API_KEY
   if (!key) return res.json({ source: 'unavailable', results: [] })
   try {
-    res.json({ source: 'plantnet', results: await identifyPlant(key, req.body, req.headers['content-type']) })
+    const quota = await reserveAi(getFirestore(), req.user.uid, 'identify')
+    if (!quota.ok) return res.status(429).json({ reason: 'limit', error: "You've used today's photo identifications. Try again tomorrow." })
+    res.json({ source: 'plantnet', remaining: quota.remaining, results: await identifyPlant(key, req.body, req.headers['content-type']) })
   } catch (err) {
     console.warn('[ai] identify-plant failed:', err.message)
     res.status(502).json({ error: 'Plant identification failed. Try again later.' })
+  }
+})
+
+// ── GET /api/ai/usage ───────────────────────────────────────────────────────
+// → { day, limits: { summary, plan, profile, identify, diagnosis }, used: { same keys } }
+// Today's (UTC) AI use for the signed-in user; the apps show "N left today" from it.
+router.get('/usage', verifyToken, async (req, res) => {
+  try {
+    res.json(await aiUsage(getFirestore(), req.user.uid))
+  } catch (err) {
+    res.status(500).json({ error: err.message })
   }
 })
 

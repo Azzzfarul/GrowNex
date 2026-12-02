@@ -2,10 +2,11 @@
 // These modules are hand-ported to the mobile app — keep both sides passing the same cases.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { flattenDailyStats, buildChartData, describeTrend, buildOverviewSummary, moistureBucketSeries, healthScoreForPlant, generateInsights, plantStatus } from '../src/lib/analytics.js'
+import { zoneBucket, metricStats, formatMetricStats, flattenDailyStats, buildChartData, describeTrend, buildOverviewSummary, moistureBucketSeries, healthScoreForPlant, generateInsights, plantStatus } from '../src/lib/analytics.js'
 import { plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/plantHealth.js'
 import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule } from '../src/lib/schedules.js'
+import { fixRows, fixUpdate } from '../src/lib/automationFix.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const reading = (ms, temperature) => ({ timestamp: new Date(ms), temperature })
@@ -266,4 +267,37 @@ test('upsertSchedule rejects light windows that overlap, touch or have no length
   assert.deepEqual(upsertSchedule(['20:00–00:00'], 'light', '06:00–10:00'), { list: ['06:00–10:00', '20:00–00:00'] })
   // editing a window may move it over its own old slot
   assert.deepEqual(upsertSchedule(['08:00–12:00'], 'light', '09:00–13:00', 0), { list: ['09:00–13:00'] })
+})
+
+test('zoneBucket puts every zone in exactly one dashboard tile', () => {
+  const dev = { deviceId: 'ESP32-A' }
+  assert.equal(zoneBucket({ ...dev, status: 'healthy' }), 'healthy')
+  assert.equal(zoneBucket({ ...dev, status: 'attention' }), 'attention')
+  assert.equal(zoneBucket({ ...dev, status: 'critical' }), 'attention')
+  assert.equal(zoneBucket({ ...dev, status: 'healthy', deviceOnline: false }), 'offline', 'a stale status loses to offline')
+  assert.equal(zoneBucket({ ...dev, status: 'unknown' }), 'setup', 'no plants or no reading yet')
+  assert.equal(zoneBucket({ status: 'healthy' }), 'setup', 'no device')
+  assert.equal(zoneBucket({ ...dev, status: 'Healthy', deviceOnline: true }), 'healthy')
+})
+
+
+test('metricStats gives the numbers under each chart', () => {
+  const readings = [{ temperature: 20 }, { temperature: 30 }, { temperature: 25.25 }, { humidity: 50 }]
+  const s = metricStats(readings, 'temperature', { min: 22, max: 28 })
+  assert.deepEqual(s, { avg: 25.1, min: 20, max: 30, inRange: 33 })
+  assert.equal(formatMetricStats(s, '°C'), 'Avg 25.1°C · low 20°C · high 30°C · in range 33% of the time')
+  assert.equal(formatMetricStats(metricStats(readings, 'humidity'), '%'), 'Avg 50% · low 50% · high 50%', 'no range: no in-range share')
+  assert.equal(metricStats(readings, 'moisture'), null)
+  assert.equal(formatMetricStats(null, '%'), null)
+})
+
+test('fixRows shows current → new, and fixUpdate writes only automation fields', () => {
+  const fix = { wateringThreshold: 40, wateringSchedule: ['07:00', '17:00'], autoLightingEnabled: true, hacked: 1 }
+  assert.deepEqual(fixRows(fix, { wateringThreshold: 30, wateringSchedule: '07:00' }), [
+    ['Moisture threshold', '30%', '40%'],
+    ['Watering times', '07:00', '07:00, 17:00'],
+    ['Auto lighting', 'Off', 'On'],
+  ])
+  assert.deepEqual(fixRows({ wateringDuration: 600 }, null), [['Watering duration', '—', '600 s']])
+  assert.deepEqual(fixUpdate(fix), { wateringThreshold: 40, wateringSchedule: ['07:00', '17:00'], autoLightingEnabled: true, aiRecommended: true })
 })

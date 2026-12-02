@@ -8,6 +8,7 @@ import { collection, doc, getDoc, getDocs, deleteDoc, query, where } from 'fireb
 import { storage, db } from '../firebase'
 import { downscaleToJpeg, deleteFile } from './photoUpload'
 import { diagnosisError } from './plantDiagnosis'
+import { noteAiRemaining } from './aiUsage.js'
 
 const API = import.meta.env.VITE_API_URL || ''
 
@@ -23,6 +24,7 @@ export async function runPlantDiagnosis(user, plantId, file) {
       body: JSON.stringify({ plantId, diagnosisId: id }),
     })
     const body = await res.json().catch(() => ({}))
+    noteAiRemaining('diagnosis', body.reason === 'limit' ? 0 : body.remaining)
     if (res.ok && body.source === 'ai') return { diagnosis: body.diagnosis }
     if (res.ok || res.status === 400) return { error: diagnosisError(res.ok ? body.reason : 'image') }  // the server removed the photo
     throw new Error(`plant-diagnosis → ${res.status}`)

@@ -420,10 +420,13 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
 
     const sum = await api('/api/ai/analytics-summary', { token: A, method: 'POST', body: { zoneId: ids.zoneA, timeRange: '7days', series: { temperature: [21, 22] } } })
     assert.equal((await sum.json()).source, 'fallback')
+    // On load the apps only ask for a saved analysis: never a model call, never a use of the quota
+    const saved = await api('/api/ai/analytics-summary', { token: A, method: 'POST', body: { zoneId: ids.zoneA, timeRange: '7days', series: { temperature: [21, 22] }, cacheOnly: true } })
+    assert.equal((await saved.json()).source, 'none')
     assert.equal((await api('/api/ai/analytics-summary', { token: A, method: 'POST', body: { zoneId: ids.zoneA, timeRange: 'year' } })).status, 400)
     assert.equal((await api('/api/ai/analytics-summary', { token: B, method: 'POST', body: { zoneId: ids.zoneA, timeRange: 'today' } })).status, 403)
 
-    assert.deepEqual(await (await api('/api/ai/plant-profile', { token: A, method: 'POST', body: { species: 'basil' } })).json(), { source: 'fallback', profile: null })
+    assert.deepEqual(await (await api('/api/ai/plant-profile', { token: A, method: 'POST', body: { species: 'basil' } })).json(), { source: 'fallback', reason: 'disabled', profile: null })
     assert.equal((await api('/api/ai/plant-profile', { token: A, method: 'POST', body: { species: 'a' } })).status, 400)
 
     // Plant identification: the photo is the body; without a key it says so instead of failing
@@ -648,15 +651,25 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await bucket.file(path('diagTaken00001')).delete()
   })
 
-  test('the daily diagnosis count holds under parallel requests', async () => {
-    const { reserveDiagnosis } = await import('../src/services/diagnosisQuota.js')
+  test('the daily AI counts hold under parallel requests', async () => {
+    const { reserveAi, aiUsage, AI_LIMITS } = await import('../src/services/aiQuota.js')
     const day = '2026-01-01'
-    const got = await Promise.all(Array.from({ length: 5 }, () => reserveDiagnosis(db, 'quotaUser', { max: 3, day })))
-    assert.equal(got.filter(Boolean).length, 3, `3 of 5 parallel reservations (got ${JSON.stringify(got)})`)
-    assert.deepEqual(await docData('diagnosisQuota/quotaUser'), { day, count: 3 })
-    assert.equal(await reserveDiagnosis(db, 'quotaUser', { max: 3, day }), false)
-    assert.equal(await reserveDiagnosis(db, 'quotaUser', { max: 3, day: '2026-01-02' }), true, 'a new day starts from 0')
-    await db.doc('diagnosisQuota/quotaUser').delete()
+    const got = await Promise.all(Array.from({ length: 5 }, () => reserveAi(db, 'quotaUser', 'diagnosis', { max: 3, day })))
+    assert.equal(got.filter(r => r.ok).length, 3, `3 of 5 parallel reservations (got ${JSON.stringify(got)})`)
+    assert.deepEqual(got.filter(r => r.ok).map(r => r.remaining).sort(), [0, 1, 2])
+    assert.deepEqual(await docData('aiQuota/quotaUser'), { day, used: { diagnosis: 3 } })
+    assert.deepEqual(await reserveAi(db, 'quotaUser', 'diagnosis', { max: 3, day }), { ok: false, remaining: 0 })
+    assert.equal((await reserveAi(db, 'quotaUser', 'summary', { day })).ok, true, 'each feature counts separately')
+    assert.deepEqual((await aiUsage(db, 'quotaUser', day)).used, { summary: 1, plan: 0, profile: 0, identify: 0, diagnosis: 3 })
+    assert.equal((await reserveAi(db, 'quotaUser', 'diagnosis', { max: 3, day: '2026-01-02' })).ok, true, 'a new day starts from 0')
+    assert.deepEqual((await aiUsage(db, 'quotaUser', '2026-01-02')).used.summary, 0)
+    await db.doc('aiQuota/quotaUser').delete()
+
+    // The apps read their own counts through the API
+    const usage = await (await api('/api/ai/usage', { token: users.alice.token })).json()
+    assert.deepEqual(usage.limits, AI_LIMITS)
+    assert.equal(typeof usage.used.summary, 'number')
+    assert.equal((await api('/api/ai/usage', {})).status, 401)
   })
 
   test('security rules keep each user to their own data and boards', async () => {
@@ -721,9 +734,9 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal(await upload('alice', `plantDiagnoses/${users.alice.uid}/big.jpg`, { body: Buffer.alloc(1572865) }), 403, 'over 1.5 MB')
     assert.equal(await upload('alice', `plantDiagnoses/${users.alice.uid}/max.jpg`, { body: Buffer.alloc(1572864) }), 200, 'exactly 1.5 MB')
     assert.equal(await upload('bob', `plantDiagnoses/${users.alice.uid}/y.jpg`), 403, "upload into alice's diagnoses")
-    // The daily diagnosis count is server-only (users/{uid}, which she may edit, would let her reset it)
-    assert.equal(await as('alice', `diagnosisQuota/${users.alice.uid}`), 403, 'read her diagnosis count')
-    assert.equal(await as('alice', `diagnosisQuota/${users.alice.uid}`, { method: 'PATCH', fields: { count: { integerValue: '0' } } }), 403, 'reset her diagnosis count')
+    // The daily AI counts are server-only (users/{uid}, which she may edit, would let her reset them)
+    assert.equal(await as('alice', `aiQuota/${users.alice.uid}`), 403, 'read her AI counts')
+    assert.equal(await as('alice', `aiQuota/${users.alice.uid}`, { method: 'PATCH', fields: { day: { stringValue: 'x' } } }), 403, 'reset her AI counts')
     assert.equal(await as('alice', 'plantDiagnoses/diagRulesA', { method: 'DELETE' }), 200)
     // ...not even through his own zone or board (the bridge acts on zones.deviceId / devices.assignedZoneId)
     assert.equal(await as('bob', 'zones?documentId=bob-zone', { method: 'POST',
@@ -843,7 +856,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
       await bucket.file(storagePath).save(Buffer.from('d'))
       await db.doc(`plantDiagnoses/${id}`).set({ userId: users[who].uid, plantId: 'p', storagePath, ...(zoneId && { zoneId }) })
     }
-    await db.doc(`diagnosisQuota/${A}`).set({ day: '2026-01-01', count: 1 })
+    await db.doc(`aiQuota/${A}`).set({ day: '2026-01-01', used: { diagnosis: 1 } })
 
     const res = await api('/api/auth/me', { token: users.alice.token, method: 'DELETE' })
     assert.equal(res.status, 200, await res.text())
@@ -866,7 +879,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await bucket.getFiles({ prefix: `plantDiagnoses/${A}/` }))[0].length, 0, 'diagnosis photos deleted')
     assert.equal((await db.doc('plantDiagnoses/diagDelBinA').get()).exists, false, "bob's diagnosis in her zone went with it")
     assert.equal((await bucket.file(`plantDiagnoses/${users.bob.uid}/diagDelBinA.jpg`).exists())[0], false, '...photo too')
-    assert.equal((await db.doc(`diagnosisQuota/${A}`).get()).exists, false, 'her diagnosis count deleted')
+    assert.equal((await db.doc(`aiQuota/${A}`).get()).exists, false, 'her AI counts deleted')
     assert.equal((await db.doc('plantDiagnoses/diagDelB').get()).exists, true, "bob's diagnosis untouched")
     assert.equal((await bucket.file(`plantDiagnoses/${users.bob.uid}/diagDelB.jpg`).exists())[0], true, "bob's diagnosis photo untouched")
     assert.equal((await db.doc(`zones/${ids.zoneB}`).get()).exists, true, "bob's zone untouched")

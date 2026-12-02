@@ -75,7 +75,7 @@ bool irrigationState = false;
 // so each pump stops on its own this long after its "on" command, counting time offline too. It then
 // ignores "on" until an "off" arrives. The latch and the time run so far are kept in flash, so a reboot
 // (say, a brownout each time the pump starts) can neither restart the pump nor restart its countdown.
-// Longer than the longest runs the app allows (watering 15 min, fertilizing 30 min).
+// Longer than the longest run the app allows (15 min for either pump).
 struct Pump {
   const char*   name;      // also its latch's flash key and the "<name>TimedOut" field in the state
   const char*   ranKey;    // flash key of the time run so far
@@ -86,7 +86,7 @@ struct Pump {
   unsigned long savedMs;   // run time in flash: kept up to a minute ahead of the real one
 };
 Pump irrigation = {"irrigation", "irrigationRan", 20UL * 60000, false, 0, false, 0};
-Pump fertilizer = {"fertilizer", "fertilizerRan", 40UL * 60000, false, 0, false, 0};
+Pump fertilizer = {"fertilizer", "fertilizerRan", 20UL * 60000, false, 0, false, 0};
 bool lightCmd = false;
 Preferences prefs;
 

@@ -6,6 +6,7 @@ import '../../theme_notifier.dart';
 import '../auth/login_screen.dart';
 import '../notifications/notification_settings_screen.dart';
 import 'edit_profile_screen.dart';
+import '../../services/ai_summary_service.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -172,6 +173,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onTap: _showThemeDialog,
         ),
 
+        const SizedBox(height: 6),
+        const _AiUsageCard(),
+
         const SizedBox(height: 18),
 
         FilledButton(
@@ -288,6 +292,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : const Text('Delete account'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Today's AI use against the daily limits (server aiQuota.js). Web: AiUsageCard in ProfilePage.jsx.
+class _AiUsageCard extends StatefulWidget {
+  const _AiUsageCard();
+
+  @override
+  State<_AiUsageCard> createState() => _AiUsageCardState();
+}
+
+class _AiUsageCardState extends State<_AiUsageCard> {
+  static const _features = [
+    ('summary', 'Analytics AI analysis'),
+    ('plan', 'Automation plans'),
+    ('profile', 'Plant care suggestions'),
+    ('identify', 'Photo identification'),
+    ('diagnosis', 'Plant photo diagnosis'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    const AiSummaryService().refreshUsage();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: ValueListenableBuilder<AiUsage?>(
+          valueListenable: aiUsage,
+          builder: (context, usage, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(Icons.auto_awesome, color: cs.primary),
+                const SizedBox(width: 12),
+                Text('AI usage today', style: tt.titleMedium),
+              ]),
+              const SizedBox(height: 4),
+              Text('Limits per day for your account. They reset at ${TimeOfDay.fromDateTime(aiResetAt()).format(context)}.',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: 12),
+              if (usage == null)
+                Text("Usage isn't available right now.", style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant))
+              else
+                for (final (kind, label) in _features)
+                  if (usage.limits[kind] case final limit?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Expanded(child: Text(label, style: tt.bodyMedium)),
+                            Text('${usage.used[kind] ?? 0} / $limit',
+                                style: tt.labelLarge?.copyWith(color: (usage.used[kind] ?? 0) >= limit ? cs.error : cs.onSurface)),
+                          ]),
+                          const SizedBox(height: 4),
+                          LinearProgressIndicator(
+                            value: ((usage.used[kind] ?? 0) / limit).clamp(0, 1).toDouble(),
+                            color: (usage.used[kind] ?? 0) >= limit ? cs.error : cs.primary,
+                            backgroundColor: cs.surfaceContainerHighest,
+                            minHeight: 6,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ],
+                      ),
+                    ),
+            ],
+          ),
         ),
       ),
     );

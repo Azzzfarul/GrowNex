@@ -697,9 +697,9 @@ export const scheduleList = v => (Array.isArray(v) ? v : v ? [v] : [])
 // Latest automated run (schedule or moisture threshold) per zone+actuator: an earlier run's
 // auto-off must not cut a later, overlapping run short (e.g. watering at 07:00 and 07:03 with a
 // 5-minute duration). Runs that chain like this stay on at most MAX_CHAIN_MS from the first start
-// (validatePlan's duration caps), well inside the firmware's 20 / 40 min pump limit; a single run
+// (validatePlan's duration caps), well inside the firmware's 20 min pump limit; a single run
 // keeps its own duration even if an older config saved a longer one.
-const MAX_CHAIN_MS = { irrigation: 900_000, fertilizer: 1_800_000 }
+const MAX_CHAIN_MS = { irrigation: 900_000, fertilizer: 900_000 }
 const scheduledRuns = new Map()   // key → { since, until, off }
 async function runScheduled(zoneId, actuator, durationMs) {
   const key = `${zoneId}:${actuator}`, prev = scheduledRuns.get(key), now = Date.now()

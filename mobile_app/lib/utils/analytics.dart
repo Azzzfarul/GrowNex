@@ -477,3 +477,46 @@ List<double?> moistureBucketSeries(
   }
   return ranked.first;
 }
+
+// ── Dashboard tiles ───────────────────────────────────────────────────────────
+
+/// Dashboard tile of a zone ('healthy' | 'attention' | 'offline' | 'setup'); every zone lands in
+/// exactly one. Offline comes first: the bridge can't update the status of a zone whose device is
+/// off, so it would be stale. 'setup' = no device yet, or nothing to judge (status 'unknown').
+/// Web: zoneBucket in client/src/lib/analytics.js.
+String zoneBucket(Zone zone) {
+  if (zone.deviceId == null || zone.deviceId!.isEmpty) return 'setup';
+  if (zone.deviceOnline == false) return 'offline';
+  final s = zone.status.toLowerCase();
+  if (s == 'attention' || s == 'critical') return 'attention';
+  return s == 'healthy' ? 'healthy' : 'setup';
+}
+
+// ── Numbers under each chart ──────────────────────────────────────────────────
+
+typedef MetricStats = ({double avg, double min, double max, int? inRange});
+
+/// Average, low, high of the hourly readings, and the share inside the plants' range (null without
+/// one). Web: metricStats in client/src/lib/analytics.js.
+MetricStats? metricStats(List<SensorReading> readings, num? Function(SensorReading) selector, {num? min, num? max}) {
+  final v = readings.map(selector).whereType<num>().map((x) => x.toDouble()).toList();
+  if (v.isEmpty) return null;
+  final mean = v.reduce((a, b) => a + b) / v.length;
+  return (
+    avg: (mean * 10).round() / 10,
+    min: v.reduce((a, b) => a < b ? a : b),
+    max: v.reduce((a, b) => a > b ? a : b),
+    inRange: compliancePercent(readings, selector, min, max)?.round(),
+  );
+}
+
+String? formatMetricStats(MetricStats? s, String unit) {
+  if (s == null) return null;
+  String n(double x) {
+    final r = (x * 10).round() / 10;
+    return '${r == r.roundToDouble() ? r.toInt() : r}$unit';
+  }
+  final parts = ['Avg ${n(s.avg)}', 'low ${n(s.min)}', 'high ${n(s.max)}'];
+  if (s.inRange != null) parts.add('in range ${s.inRange}% of the time');
+  return parts.join(' · ');
+}

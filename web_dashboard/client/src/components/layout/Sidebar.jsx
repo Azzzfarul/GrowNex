@@ -11,21 +11,16 @@ const nav = [
 ]
 
 // M3 navigation rail below lg, standard navigation drawer from lg up (styles: .nav-item in index.css).
-// The FAB holds the app's main create action.
-export default function Sidebar({ onAddZone }) {
+// No FAB: creating a zone isn't the main action of most pages; it lives on the Plants page.
+export default function Sidebar() {
   const { theme, setTheme } = useTheme()
   const dark = theme === 'dark'
   return (
     <aside className="w-20 lg:w-64 shrink-0 flex flex-col items-center lg:items-stretch py-4 lg:px-3">
-      <div className="h-12 flex items-center gap-2 lg:px-4 mb-2">
+      <div className="h-12 flex items-center gap-2 lg:px-4 mb-6">
         <Icon name="eco" filled className="text-primary" size={28} />
         <span className="hidden lg:inline text-title-lg text-on-surface">GrowNex</span>
       </div>
-
-      <button onClick={onAddZone} className="fab mb-6 lg:self-start lg:ml-1 lg:pr-5" aria-label="New zone">
-        <Icon name="add" />
-        <span className="hidden lg:inline">New zone</span>
-      </button>
 
       <nav className="flex-1 flex flex-col gap-3 lg:gap-1">
         {nav.map(({ to, label, icon }) => (
