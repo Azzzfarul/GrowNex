@@ -10,7 +10,14 @@ service cloud.firestore {
     function uid() { return request.auth.uid; }
     function doc(path) { return get(/databases/$(database)/documents/$(path)); }
     // get() with a default: a token without the claim is a plain user, not an error.
-    function isAdmin() { return signedIn() && request.auth.token.get('admin', false) == true; }
+    // The claim alone isn't enough: a revoked token keeps it for up to an hour and the rules can't see
+    // revocation, so the server-only users/{uid} mirror is checked too (setAdmin clears it). Only
+    // tokens that carry the claim pay for that read. A disabled admin is refused the same way.
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true
+        && isActiveAdmin(get(/databases/$(database)/documents/users/$(uid())).data);
+    }
+    function isActiveAdmin(profile) { return profile.get('admin', false) == true && profile.get('disabled', false) != true; }
     // Owner, or a member the owner added (zones.memberIds, written only by the server), or an admin.
     // Zones from before sharing have no memberIds, so the owner check comes first.
     function canUse(zone) { return isAdmin() || zone.userId == uid() || uid() in zone.get('memberIds', []); }
@@ -45,8 +52,9 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, delete: if signedIn() && uid() == userId;
       allow get: if isAdmin();
-      allow create: if signedIn() && uid() == userId && !('admin' in request.resource.data);
-      allow update: if signedIn() && uid() == userId && !changed('admin');
+      // admin and disabled are written only by the server (adminRole.js, routes/admin.js)
+      allow create: if signedIn() && uid() == userId && !('admin' in request.resource.data) && !('disabled' in request.resource.data);
+      allow update: if signedIn() && uid() == userId && !changed('admin') && !changed('disabled');
     }
 
     match /zones/{zoneId} {

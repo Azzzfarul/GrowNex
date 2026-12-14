@@ -910,8 +910,11 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
 
     await runScript('make-admin.js', 'erin@test.local')
     await signIn('erin')
+    assert.equal(await as('erin', `users/${users.dana.uid}`), 200, 'an admin reads any profile')
     await sleep(1100)   // revocation has 1 s resolution: a token from the same second still passes
     await runScript('make-admin.js', 'erin@test.local', '--revoke')
+    // The rules can't see revocation, so they also check users.admin: the old token loses admin at once
+    assert.equal(await as('erin', `users/${users.dana.uid}`), 403, 'a revoked admin is refused by the rules at once')
     assert.equal((await auth.getUser(users.erin.uid)).customClaims?.admin, undefined)
     assert.equal('admin' in ((await docData(`users/${users.erin.uid}`)) ?? {}), false)
     // Revoking signs her out everywhere: the token that carried the claim no longer works
@@ -1094,6 +1097,15 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await call('dana', `/users/${D}/admin`, 'POST', { admin: false })).status, 400, 'not her own role')
     assert.equal((await call('dana', `/users/${G}/admin`, 'POST', { admin: true })).status, 200)
     assert.equal((await auth.getUser(G)).customClaims?.admin, true)
+    await signIn('gina')
+    assert.equal(await as('gina', `users/${B}`), 200)
+    assert.equal((await call('dana', `/users/${G}/disabled`, 'POST', { disabled: true })).status, 200)
+    assert.equal(await as('gina', `users/${B}`), 403, 'a disabled admin is refused by the rules at once')
+    assert.equal(await as('gina', `users/${G}`, { method: 'PATCH', fields: { disabled: bool(false) } }), 403, "she can't re-enable herself")
+    assert.equal((await call('dana', `/users/${G}/disabled`, 'POST', { disabled: false })).status, 200)
+    assert.equal('disabled' in ((await docData(`users/${G}`)) ?? {}), false)
+    await signIn('gina')
+    assert.equal(await as('gina', `users/${B}`), 200, 'enabled again, she is an admin again')
     assert.equal((await call('dana', `/users/${G}/admin`, 'POST', { admin: false })).status, 200)
     assert.equal((await auth.getUser(G)).customClaims?.admin, undefined)
     await signIn('gina')   // revoking signed her out
@@ -1104,6 +1116,22 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await assert.rejects(auth.getUser(F))
     assert.equal((await docData('zones/zoneAdmF')), undefined)
     assert.equal((await db.collection('supportRequests').where('userId', '==', F).get()).size, 0)
+  })
+
+  test("a customer's reply on a request taken by a former admin reaches the current admins", async () => {
+    await signUp('hana')
+    await runScript('make-admin.js', 'erin@test.local')
+    await signIn('erin')
+    const res = await api('/api/support', { token: users.hana.token, method: 'POST', body: { kind: 'problem', subject: 'Leak', message: 'Water everywhere' } })
+    const { id } = await res.json()
+    assert.equal((await api(`/api/support/${id}`, { token: users.erin.token, method: 'PATCH', body: { assign: true } })).status, 200)
+    await runScript('make-admin.js', 'erin@test.local', '--revoke')
+
+    assert.equal((await api(`/api/support/${id}/messages`, { token: users.hana.token, method: 'POST', body: { text: 'Still leaking' } })).status, 201)
+    const replied = async (uid) => (await notifs(uid, 'support')).filter(n => n.requestId === id && n.title === 'Customer replied').length
+    assert.equal(await replied(users.dana.uid), 1, 'a current admin hears about it')
+    assert.equal(await replied(users.erin.uid), 0, 'not the former admin')
+    await db.recursiveDelete(db.doc(`supportRequests/${id}`))
   })
 
   test('account deletion removes all of the user’s data and nobody else’s', async () => {

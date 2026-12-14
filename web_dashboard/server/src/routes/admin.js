@@ -1,7 +1,7 @@
 // The admin console's account management (web only). Everything else an admin does goes through
 // the security rules, like any user.
 import { Router } from 'express'
-import { getFirestore } from 'firebase-admin/firestore'
+import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { getAuth } from 'firebase-admin/auth'
 import verifyToken from '../middleware/verifyToken.js'
 import requireAdmin from '../middleware/requireAdmin.js'
@@ -69,6 +69,8 @@ router.post('/users/:uid/disabled', async (req, res) => {
   if (!notSelf(req, res)) return
   try {
     await getAuth().updateUser(req.params.uid, { disabled })
+    // Mirrored for the security rules, which can't see that a token was revoked (see isAdmin())
+    await getFirestore().collection('users').doc(req.params.uid).set({ disabled: disabled || FieldValue.delete() }, { merge: true })
     if (disabled) await getAuth().revokeRefreshTokens(req.params.uid)
     res.json({})
   } catch (err) {

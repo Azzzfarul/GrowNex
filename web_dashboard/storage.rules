@@ -7,7 +7,12 @@ service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() { return request.auth != null; }
     function fsDoc(path) { return firestore.get(/databases/(default)/documents/$(path)); }
-    function isAdmin() { return signedIn() && request.auth.token.get('admin', false) == true; }
+    // Same as firestore.rules isAdmin(): the claim plus the server-only users/{uid} mirror.
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true
+        && isActiveAdmin(fsDoc(/users/$(request.auth.uid)).data);
+    }
+    function isActiveAdmin(profile) { return profile.get('admin', false) == true && profile.get('disabled', false) != true; }
     // Owner, a member (zones.memberIds; zones from before sharing have none), or an admin (custom
     // claim admin: true). Same as firestore.rules.
     function ownsZone(zoneId) { return isAdmin() || usesZone(fsDoc(/zones/$(zoneId)).data); }

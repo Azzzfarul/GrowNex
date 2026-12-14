@@ -84,7 +84,11 @@ router.post('/:id/messages', verifyToken, async (req, res) => {
     await batch.commit()
 
     if (fromAdmin) await tell([r.userId], ref.id, 'GrowNex support replied', `${r.subject}: ${preview(text)}`)
-    else await tell(r.assignedTo ? [r.assignedTo] : await otherAdmins(req.user.uid), ref.id, 'Customer replied', `${r.userEmail || r.subject}: ${preview(text)}`)
+    else {
+      // The admin who took it, while they still are one (the role can be revoked, the account deleted); else every admin
+      const admins = await otherAdmins(req.user.uid)
+      await tell(admins.includes(r.assignedTo) ? [r.assignedTo] : admins, ref.id, 'Customer replied', `${r.userEmail || r.subject}: ${preview(text)}`)
+    }
     res.status(201).json({ id: msgRef.id })
   } catch (err) {
     res.status(500).json({ error: err.message })
