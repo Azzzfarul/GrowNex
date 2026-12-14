@@ -236,7 +236,7 @@ export default function AnalyticsPage() {
   function aiPayload() {
     if (!loadedFor || loadedFor.zoneId === 'all') return null
     if (loadedFor.zoneId !== selectedZoneId || loadedFor.timeRange !== timeRange) return null
-    const { zoneId, timeRange } = loadedFor
+    const { zoneId } = loadedFor  // its timeRange equals the selected one (checked above)
     const zone = zones.find(z => z.id === zoneId)
     if (!zone) return null
     const cd    = buildChartData(readings, timeRange)
