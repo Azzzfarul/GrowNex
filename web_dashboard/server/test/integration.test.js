@@ -87,6 +87,24 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     const j = await res.json()
     users[name] = { uid: j.localId, token: j.idToken }
   }
+  // A fresh token: picks up custom-claim changes (admin) and replaces a revoked one.
+  const signIn = async (name) => {
+    const res = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `${name}@test.local`, password: 'secret123', returnSecureToken: true }),
+    })
+    const j = await res.json()
+    users[name].token = j.idToken
+  }
+  // Runs a server script (seed.js, make-admin.js) against the emulators; resolves its output.
+  const runScript = (file, ...args) => new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [file, ...args], { cwd: SERVER_DIR,
+      env: { ...process.env, FIREBASE_PROJECT_ID: PROJECT, FIREBASE_STORAGE_BUCKET: BUCKET } })
+    let out = ''
+    p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d })
+    p.on('exit', code => code === 0 ? resolve(out) : reject(new Error(out)))
+  })
 
   const publish = (topic, payload, opts = {}) =>
     device.publishAsync(topic, Buffer.isBuffer(payload) || typeof payload === 'string' ? payload : JSON.stringify(payload), opts)
@@ -121,6 +139,8 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await signUp('alice')
     await signUp('bob')
     await signUp('carol')
+    await signUp('dana')   // made admin by the make-admin.js test, then used as the admin
+    await signUp('erin')
   })
 
   after(async () => {
@@ -886,6 +906,26 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await docData(`zones/${Z}`)).members[users.carol.uid], undefined)
   })
 
+  test('make-admin.js grants and revokes admin; a revoked token is refused', async () => {
+    await runScript('make-admin.js', 'dana@test.local')
+    assert.equal((await auth.getUser(users.dana.uid)).customClaims?.admin, true)
+    assert.equal((await docData(`users/${users.dana.uid}`))?.admin, true)
+
+    await assert.rejects(runScript('make-admin.js', 'nobody@test.local'))
+    await assert.rejects(runScript('make-admin.js'))
+
+    await runScript('make-admin.js', 'erin@test.local')
+    await signIn('erin')
+    await sleep(1100)   // revocation has 1 s resolution: a token from the same second still passes
+    await runScript('make-admin.js', 'erin@test.local', '--revoke')
+    assert.equal((await auth.getUser(users.erin.uid)).customClaims?.admin, undefined)
+    assert.equal('admin' in ((await docData(`users/${users.erin.uid}`)) ?? {}), false)
+    // Revoking signs her out everywhere: the token that carried the claim no longer works
+    assert.equal((await api('/api/auth/me', { token: users.erin.token })).status, 401)
+
+    await signIn('dana')   // later tests need a token that carries the claim
+  })
+
   test('account deletion removes all of the user’s data and nobody else’s', async () => {
     const A = users.alice.uid
     await db.doc(`zones/${ids.zoneA}/aiCache/today`).set({ payload: {} })
@@ -929,13 +969,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
 
   test('seed.js seeds demo data and --clean removes it, even past 500 docs', { timeout: 60000 }, async () => {
     const B = users.bob.uid
-    const run = (...args) => new Promise((resolve, reject) => {
-      const p = spawn(process.execPath, ['seed.js', ...args], { cwd: SERVER_DIR,
-        env: { ...process.env, FIREBASE_PROJECT_ID: PROJECT, FIREBASE_STORAGE_BUCKET: BUCKET } })
-      let out = ''
-      p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d })
-      p.on('exit', code => code === 0 ? resolve(out) : reject(new Error(out)))
-    })
+    const run = (...args) => runScript('seed.js', ...args)
     await run(B)
     const zones = await db.collection('zones').where('userId', '==', B).where('_demo', '==', true).get()
     assert.equal(zones.size, 1)

@@ -5,7 +5,7 @@ import { initializeApp } from 'firebase-admin/app'
 import { validatePlan, fallbackPlan, validateSummary, validateFix, cleanSchedule, buildPlanMessages } from '../src/services/aiAnalytics.js'
 import { validatePlantProfile } from '../src/services/aiPlant.js'
 import { parsePlantNetResults, isPlantPhoto } from '../src/services/plantId.js'
-import { memberIdsOf } from '../src/services/zoneMembers.js'
+import { memberIdsOf, isAdmin, canUseZone, canManageZone } from '../src/services/zoneMembers.js'
 
 // ── Pl@ntNet answers are outside data ────────────────────────────────────────
 
@@ -40,6 +40,19 @@ test('memberIdsOf: owner + members, or the owner alone for zones from before sha
   assert.deepEqual(memberIdsOf({ userId: 'a' }), ['a'])
   assert.deepEqual(memberIdsOf({ userId: 'a', memberIds: [] }), ['a'])
   assert.deepEqual(memberIdsOf(undefined), [])
+})
+
+test('isAdmin / canUseZone / canManageZone: members use, owners manage, admins do both', () => {
+  const zone = { userId: 'o', memberIds: ['o', 'm'] }
+  assert.equal(isAdmin({ uid: 'a', admin: true }), true)
+  assert.equal(isAdmin({ uid: 'a', admin: 'true' }), false)
+  assert.equal(isAdmin(undefined), false)
+  assert.equal(canUseZone(zone, { uid: 'm' }), true)
+  assert.equal(canUseZone(zone, { uid: 'x' }), false)
+  assert.equal(canUseZone(zone, { uid: 'x', admin: true }), true)
+  assert.equal(canManageZone(zone, { uid: 'm' }), false)
+  assert.equal(canManageZone(zone, { uid: 'o' }), true)
+  assert.equal(canManageZone({ userId: 'o' }, { uid: 'x', admin: true }), true)
 })
 
 // mqttBridge.js calls getFirestore()/getStorage() at import time; nothing connects until used.

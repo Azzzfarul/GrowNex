@@ -6,7 +6,8 @@ export default async function verifyToken(req, res, next) {
     return res.status(401).json({ error: 'Missing auth token' })
   }
   try {
-    const decoded = await getAuth().verifyIdToken(header.split(' ')[1])
+    // checkRevoked: a disabled login, or one whose admin role was revoked, is refused at once
+    const decoded = await getAuth().verifyIdToken(header.split(' ')[1], true)
     req.user = decoded
     next()
   } catch {
