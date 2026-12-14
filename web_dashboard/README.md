@@ -116,6 +116,15 @@ VITE_FIREBASE_STORAGE_BUCKET=$PROJECT.appspot.com npm run dev
 cd ../mobile_app && flutter run --dart-define=USE_FIREBASE_EMULATORS=true
 ```
 
+To try the admin console, register an account in the app, then make it an admin against the emulators
+and sign out and back in:
+
+```bash
+cd server && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 FIREBASE_PROJECT_ID=$PROJECT \
+FIREBASE_STORAGE_BUCKET=$PROJECT.appspot.com node make-admin.js you@example.test
+```
+
 ### Mobile tests
 
 ```bash
