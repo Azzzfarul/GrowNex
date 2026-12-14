@@ -996,6 +996,27 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal(await as('gina', 'supportRequests/reqAdmG/messages/m1', { method: 'DELETE' }), 200, 'account-deletion fallback')
   })
 
+  test('admins use AI routes and manage members in customer zones', async () => {
+    const G = users.gina.uid, B = users.bob.uid
+    const summary = (who) => api('/api/ai/analytics-summary', { token: users[who].token, method: 'POST', body: { zoneId: ids.zoneG, timeRange: 'today', cacheOnly: true } })
+    assert.equal((await summary('dana')).status, 200)
+    assert.equal((await summary('bob')).status, 403)
+    const plan = await api('/api/ai/automation-plan', { token: users.dana.token, method: 'POST', body: { zoneId: ids.zoneG } })
+    assert.equal(plan.status, 200)
+    assert.equal((await plan.json()).source, 'fallback')
+
+    // zoneG predates sharing (no members map): the owner's entry must get the owner's email, not the admin's
+    const add = (who, email) => api(`/api/zones/${ids.zoneG}/members`, { token: users[who].token, method: 'POST', body: { email } })
+    assert.equal((await add('dana', 'bob@test.local')).status, 201)
+    const zone = await docData(`zones/${ids.zoneG}`)
+    assert.deepEqual(zone.memberIds, [G, B])
+    assert.equal(zone.members[G], 'gina@test.local')
+    assert.equal(zone.members[B], 'bob@test.local')
+    assert.equal((await api(`/api/zones/${ids.zoneG}/members/${B}`, { token: users.dana.token, method: 'DELETE' })).status, 200)
+    assert.deepEqual((await docData(`zones/${ids.zoneG}`)).memberIds, [G])
+    assert.equal((await add('bob', 'erin@test.local')).status, 403, 'a non-member, non-admin')
+  })
+
   test('account deletion removes all of the user’s data and nobody else’s', async () => {
     const A = users.alice.uid
     await db.doc(`zones/${ids.zoneA}/aiCache/today`).set({ payload: {} })

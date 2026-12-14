@@ -11,7 +11,7 @@ import {
 } from '../services/aiAnalytics.js'
 import { buildPlantProfileMessages, validatePlantProfile } from '../services/aiPlant.js'
 import { diagnosePlantImage, isJpeg, MAX_IMAGE_BYTES } from '../services/aiVision.js'
-import { isMember } from '../services/zoneMembers.js'
+import { canUseZone } from '../services/zoneMembers.js'
 import { sensorsOf, actuatorFitted } from '../services/modules.js'
 import { identifyPlant, isPlantPhoto } from '../services/plantId.js'
 import { reserveAi, aiUsage } from '../services/aiQuota.js'
@@ -20,10 +20,10 @@ const router = Router()
 const TTL_MS = parseInt(process.env.AI_CACHE_TTL_MS || '1800000')
 const MODEL  = process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini'
 
-// The zone, if `uid` is its owner or a member; else null.
-async function loadOwnedZone(db, zoneId, uid) {
+// The zone, if `user` (the decoded token) is its owner, a member or an admin; else null.
+async function loadOwnedZone(db, zoneId, user) {
   const snap = await db.collection('zones').doc(zoneId).get()
-  if (!snap.exists || !isMember(snap.data(), uid)) return null
+  if (!snap.exists || !canUseZone(snap.data(), user)) return null
   return snap
 }
 
@@ -72,7 +72,7 @@ router.post('/analytics-summary', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'zoneId and a valid timeRange are required' })
     }
 
-    const zone = await loadOwnedZone(db, zoneId, req.user.uid)
+    const zone = await loadOwnedZone(db, zoneId, req.user)
     if (!zone) return res.status(403).json({ error: 'Forbidden' })
     const empty = { summaries: null, advice: [] }
 
@@ -142,7 +142,7 @@ router.post('/automation-plan', verifyToken, async (req, res) => {
     const { zoneId } = req.body || {}
     if (!zoneId) return res.status(400).json({ error: 'zoneId is required' })
 
-    const zone = await loadOwnedZone(db, zoneId, req.user.uid)
+    const zone = await loadOwnedZone(db, zoneId, req.user)
     if (!zone) return res.status(403).json({ error: 'Forbidden' })
 
     const plants = await loadPlants(db, zoneId)
@@ -234,7 +234,7 @@ router.post('/plant-diagnosis', verifyToken, async (req, res) => {
 
     const plantRef = db.collection('plants').doc(plantId)
     const plantSnap = await plantRef.get()
-    const zoneSnap = plantSnap.exists ? await loadOwnedZone(db, plantSnap.data().zoneId, uid) : null
+    const zoneSnap = plantSnap.exists ? await loadOwnedZone(db, plantSnap.data().zoneId, req.user) : null
     if (!zoneSnap) return res.status(403).json({ error: 'Forbidden' })
 
     // A taken ID is refused before anything below touches the photo at its path, which belongs
