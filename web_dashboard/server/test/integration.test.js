@@ -1017,6 +1017,54 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await add('bob', 'erin@test.local')).status, 403, 'a non-member, non-admin')
   })
 
+  test('support: customers open requests, admins answer, each side is notified', async () => {
+    const G = users.gina.uid, D = users.dana.uid
+    await db.recursiveDelete(db.doc('supportRequests/reqAdmG'))   // the rules test's fixture would count as open
+    const call = (who, path, method, body) => api(`/api/support${path}`, { token: users[who].token, method, body })
+    const open = (who, body) => call(who, '', 'POST', body)
+    const about = (uid, id) => notifs(uid, 'support').then(ns => ns.filter(n => n.requestId === id))
+
+    const res = await open('gina', { kind: 'problem', zoneId: ids.zoneG, subject: 'Pump', message: 'Not watering' })
+    assert.equal(res.status, 201, await res.clone().text())
+    const { id } = await res.json()
+    const req = await docData(`supportRequests/${id}`)
+    assert.equal(req.userId, G)
+    assert.equal(req.userEmail, 'gina@test.local')
+    assert.equal(req.zoneName, (await docData(`zones/${ids.zoneG}`)).zoneName)
+    assert.equal(req.status, 'open')
+    assert.equal(req.assignedTo, null)
+    assert.equal(req.lastMessageFrom, 'customer')
+    const msgs = await db.collection(`supportRequests/${id}/messages`).get()
+    assert.equal(msgs.size, 1)
+    assert.equal(msgs.docs[0].data().fromAdmin, false)
+    const toAdmin = await about(D, id)
+    assert.equal(toAdmin.length, 1, 'every admin hears of a new request')
+    assert.equal(toAdmin[0].zoneId, null, 'a tap opens the request, not the zone')
+
+    assert.equal((await open('gina', { kind: 'problem', zoneId: ids.zoneB9, subject: 'x', message: 'y' })).status, 403, "bob's zone")
+    assert.equal((await open('gina', { kind: 'x', subject: 'x', message: 'y' })).status, 400)
+    assert.equal((await call('bob', `/${id}/messages`, 'POST', { text: 'hi' })).status, 403)
+    assert.equal((await call('dana', '/nope', 'PATCH', { status: 'resolved' })).status, 404)
+
+    assert.equal((await call('dana', `/${id}`, 'PATCH', { assign: true })).status, 200)
+    assert.equal((await docData(`supportRequests/${id}`)).assignedTo, D)
+    assert.equal((await docData(`supportRequests/${id}`)).assignedEmail, 'dana@test.local')
+    assert.equal((await call('dana', `/${id}/messages`, 'POST', { text: 'On it' })).status, 201)
+    assert.equal((await docData(`supportRequests/${id}`)).lastMessageFrom, 'admin')
+    assert.equal((await about(G, id)).length, 1, 'the customer hears the reply')
+
+    assert.equal((await call('gina', `/${id}`, 'PATCH', { status: 'resolved' })).status, 403, 'customers do not change status')
+    assert.equal((await call('dana', `/${id}`, 'PATCH', { status: 'resolved' })).status, 200)
+    assert.equal((await about(G, id)).length, 2, 'and hears it was resolved')
+
+    assert.equal((await call('gina', `/${id}/messages`, 'POST', { text: 'Still dry' })).status, 201)
+    assert.equal((await docData(`supportRequests/${id}`)).status, 'open', 'a customer reply reopens it')
+    assert.equal((await about(D, id)).length, 2, 'the assigned admin hears it')
+
+    for (let i = 0; i < 4; i++) assert.equal((await open('gina', { kind: 'setup', subject: `s${i}`, message: 'm' })).status, 201)
+    assert.equal((await open('gina', { kind: 'setup', subject: 's5', message: 'm' })).status, 409, 'the 6th open request')
+  })
+
   test('account deletion removes all of the user’s data and nobody else’s', async () => {
     const A = users.alice.uid
     await db.doc(`zones/${ids.zoneA}/aiCache/today`).set({ payload: {} })

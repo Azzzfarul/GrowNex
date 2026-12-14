@@ -21,11 +21,11 @@ const DEAD_TOKEN_CODES = new Set([
 export const deadTokens = (tokens, responses) =>
   tokens.filter((_, i) => DEAD_TOKEN_CODES.has(responses[i]?.error?.code))
 
-async function push(userRef, tokens, { title, message, type, zoneId }) {
+async function push(userRef, tokens, { title, message, type, zoneId, requestId }) {
   const { responses } = await getMessaging().sendEachForMulticast({
     tokens,
     notification: { title, body: message },
-    data: { type, zoneId: zoneId ?? '' },
+    data: { type, zoneId: zoneId ?? '', requestId: requestId ?? '' },
   })
   const dead = deadTokens(tokens, responses)
   if (dead.length) await userRef.update({ fcmTokens: FieldValue.arrayRemove(...dead) })
@@ -36,13 +36,14 @@ async function push(userRef, tokens, { title, message, type, zoneId }) {
  * @param {string} n.userId
  * @param {string|null} [n.zoneId]
  * @param {string|null} [n.zoneName]
- * @param {'threshold'|'actuator'|'daily'} n.type
+ * @param {'threshold'|'actuator'|'daily'|'support'} n.type
  * @param {'info'|'warn'|'critical'} [n.severity]
  * @param {string} n.title
  * @param {string} n.message
  * @param {boolean} [n.always] send even if the user turned this type off (faults, not routine activity)
+ * @param {string|null} [n.requestId] the help request a `support` notification is about (opened on tap)
  */
-export async function notify({ userId, zoneId = null, zoneName = null, type, severity = 'info', title, message, always = false }) {
+export async function notify({ userId, zoneId = null, zoneName = null, type, severity = 'info', title, message, always = false, requestId = null }) {
   if (!userId || !type) return
   try {
     const userRef = db.collection('users').doc(userId)
@@ -51,7 +52,7 @@ export async function notify({ userId, zoneId = null, zoneName = null, type, sev
     if (prefs[type] === false && !always) return
 
     await db.collection('notifications').add({
-      userId, zoneId, zoneName, type, severity, title, message,
+      userId, zoneId, zoneName, type, severity, title, message, requestId,
       isRead: false,
       createdAt: FieldValue.serverTimestamp(),
       expiresAt: Timestamp.fromDate(new Date(Date.now() + TTL_MS)),
@@ -62,7 +63,7 @@ export async function notify({ userId, zoneId = null, zoneName = null, type, sev
     // fcmTokens is client-written: keep only non-empty strings (FCM rejects the batch otherwise).
     const tokens = (Array.isArray(user.fcmTokens) ? user.fcmTokens : []).filter(t => typeof t === 'string' && t)
     if (tokens.length) {
-      push(userRef, tokens, { title, message, type, zoneId })
+      push(userRef, tokens, { title, message, type, zoneId, requestId })
         .catch(err => console.error('[notify] push failed:', err.message))
     }
   } catch (err) {
