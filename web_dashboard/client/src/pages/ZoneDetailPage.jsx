@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { doc, deleteDoc, updateDoc, onSnapshot, collection, query, where, getDocs, limit, writeBatch } from 'firebase/firestore'
+import { useParams, useNavigate, Link } from 'react-router-dom'
+import { doc, getDoc, deleteDoc, updateDoc, onSnapshot, collection, query, where, getDocs, limit, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase'
 import { useAuth } from '../context/AuthContext'
 import StatusLabel from '../components/ui/StatusLabel'
@@ -10,6 +10,7 @@ import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
 import { deleteFile, removePlantPhotoFile } from '../lib/photoUpload'
+import { canManageZone, isVisitingAdmin } from '../lib/admin'
 import { deletePlantDiagnoses } from '../lib/diagnosisApi'
 import OverviewTab from './zones/OverviewTab'
 import PlantsTab from './zones/PlantsTab'
@@ -37,8 +38,9 @@ async function deleteAll(col) {
 export default function ZoneDetailPage() {
   const { zoneId } = useParams()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
   const [zone, setZone] = useState(null)
+  const [ownerEmail, setOwnerEmail] = useState(null)  // shown to an admin working in a customer's zone
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState(0)
   const [deleting, setDeleting] = useState(false)
@@ -88,6 +90,15 @@ export default function ZoneDetailPage() {
     return unsub
   }, [zoneId])
 
+  const visiting = !!zone && isVisitingAdmin(zone, user, isAdmin)
+  const ownerUid = zone?.userId
+  useEffect(() => {
+    if (!visiting || !ownerUid) return
+    getDoc(doc(db, 'users', ownerUid))
+      .then(snap => setOwnerEmail(snap.data()?.email ?? null))
+      .catch(() => setOwnerEmail(null))
+  }, [visiting, ownerUid])
+
   if (loading) return <Loading />
   if (!zone) {
     return (
@@ -120,7 +131,7 @@ export default function ZoneDetailPage() {
         back="/plants"
         title={zone.zoneName}
         subtitle={<span className="capitalize">{zone.zoneType}</span>}
-        actions={zone.userId === user?.uid && (
+        actions={canManageZone(zone, user, isAdmin) && (
           <button onClick={() => setShowDeleteConfirm(true)} className="btn-outlined btn-danger">
             <Icon name="delete" />Delete zone
           </button>
@@ -128,6 +139,17 @@ export default function ZoneDetailPage() {
       >
         <StatusLabel status={zone.status} />
       </PageHeader>
+
+      {visiting && (
+        <p className="banner banner-warning mb-6 -mt-2">
+          <Icon name="support_agent" />
+          <span className="flex-1">
+            You're working in {ownerEmail ? <span className="font-medium">{ownerEmail}</span> : "a customer"}'s zone.
+            Changes affect their devices.
+          </span>
+          <Link to={`/analytics?zone=${zone.id}`} className="font-medium underline">Analytics</Link>
+        </p>
+      )}
 
       <div role="tablist" className="flex border-b border-outline-variant mb-6 overflow-x-auto -mt-2">
         {TABS.map(([t, icon], i) => (

@@ -8,6 +8,7 @@ import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
 import { modulesOf, zoneModules, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
+import { canManageZone, isVisitingAdmin, withZone } from '../src/lib/admin.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const reading = (ms, temperature) => ({ timestamp: new Date(ms), temperature })
@@ -363,4 +364,22 @@ test('a zone without a sensor shows and scores nothing for it', () => {
 
   const none = buildOverviewSummary({ selectedZone: { deviceId: 'D', hasMoistureSensor: false, hasClimateSensor: false }, plants: [plant], results: {} })
   assert.match(none.text, /aren't judged/)
+})
+
+test('canManageZone and isVisitingAdmin', () => {
+  const zone = { userId: 'o', memberIds: ['o', 'm'] }
+  assert.equal(canManageZone(zone, { uid: 'o' }, false), true)
+  assert.equal(canManageZone(zone, { uid: 'm' }, false), false)
+  assert.equal(canManageZone(zone, { uid: 'a' }, true), true)
+  assert.equal(isVisitingAdmin(zone, { uid: 'a' }, true), true)
+  assert.equal(isVisitingAdmin(zone, { uid: 'm' }, true), false)
+  assert.equal(isVisitingAdmin({ userId: 'a' }, { uid: 'a' }, true), false)   // zone from before sharing
+  assert.equal(isVisitingAdmin(zone, { uid: 'x' }, false), false)
+})
+
+test('withZone adds a zone outside the list once', () => {
+  const zones = [{ id: 'z1' }]
+  assert.deepEqual(withZone(zones, { id: 'z2' }).map(z => z.id), ['z1', 'z2'])
+  assert.equal(withZone(zones, { id: 'z1' }).length, 1)
+  assert.equal(withZone(zones, null), zones)
 })

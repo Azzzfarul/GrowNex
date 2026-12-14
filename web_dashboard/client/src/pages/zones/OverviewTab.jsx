@@ -10,6 +10,7 @@ import { conditionTone } from '../../lib/plantDiagnosis'
 import { formatRelative } from '../../hooks/useNotifications'
 import MembersCard from './MembersCard'
 import { MODULES, zoneModules } from '../../lib/modules'
+import { canManageZone } from '../../lib/admin'
 
 function ModuleChip({ icon, label }) {
   return <span className="tag bg-secondary-container text-on-secondary-container"><Icon name={icon} />{label}</span>
@@ -55,9 +56,10 @@ function AssignRow({ label, options, value, onChange, onAssign, busy }) {
 }
 
 export default function OverviewTab({ zone }) {
-  const { user } = useAuth()
-  // The boards belong to the owner's account: only they assign or unassign them (security rules too)
-  const isOwner = zone.userId === user?.uid
+  const { user, isAdmin } = useAuth()
+  // The boards belong to the owner's account: only they (or an admin setting the zone up for them)
+  // assign or unassign them (security rules too)
+  const canManage = canManageZone(zone, user, isAdmin)
   const [device, setDevice] = useState(undefined) // undefined=loading, null=not found, obj=found
 
   // Dropdown state
@@ -122,10 +124,10 @@ export default function OverviewTab({ zone }) {
 
   // Load available (unassigned) devices when no device is assigned
   useEffect(() => {
-    if (zone.deviceId || !user) return
+    if (zone.deviceId || !user || !canManage) return  // only the owner's or an admin's: the rules refuse others
     setDevicesLoading(true)
     setSelectedDeviceId('')
-    getDocs(query(collection(db, 'devices'), where('userId', '==', user.uid)))
+    getDocs(query(collection(db, 'devices'), where('userId', '==', zone.userId)))
       .then((snap) => {
         const available = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
@@ -133,7 +135,7 @@ export default function OverviewTab({ zone }) {
         setAvailableDevices(available)
       })
       .finally(() => setDevicesLoading(false))
-  }, [zone.deviceId, user])
+  }, [zone.deviceId, zone.userId, user, canManage])
 
   async function assign() {
     const dev = availableDevices.find((d) => d.id === selectedDeviceId)
@@ -147,7 +149,7 @@ export default function OverviewTab({ zone }) {
       })
       await setDoc(doc(db, 'devices', dev.id), {
         assignedZoneId: zone.id,
-        userId: user.uid,
+        userId: zone.userId,  // the owner's board, also when an admin assigns it
       }, { merge: true })
       setSelectedDeviceId('')
     } catch {
@@ -278,12 +280,12 @@ export default function OverviewTab({ zone }) {
           <p className="text-body-sm text-on-surface-variant mb-4">Reads the zone's sensors and drives its pumps and light.</p>
           {devError && <p className="banner banner-error mb-3"><Icon name="error" />{devError}</p>}
           {zone.deviceId ? (
-            <LinkedDevice dev={device} icon="sensors" missing="Device not found." onRemove={isOwner && remove} busy={removing}>
+            <LinkedDevice dev={device} icon="sensors" missing="Device not found." onRemove={canManage && remove} busy={removing}>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {MODULES.filter((m) => zone[m.zoneKey] ?? m.fitted).map((m) => <ModuleChip key={m.key} icon={m.icon} label={m.short} />)}
               </div>
             </LinkedDevice>
-          ) : !isOwner ? (
+          ) : !canManage ? (
             <p className="text-body-md text-on-surface-variant">No sensor node yet. The zone owner assigns one.</p>
           ) : devicesLoading ? (
             <p className="text-body-md text-on-surface-variant">Loading devices…</p>
@@ -301,7 +303,7 @@ export default function OverviewTab({ zone }) {
           )}
         </section>
 
-        <CameraCard zone={zone} user={user} isOwner={isOwner} />
+        <CameraCard zone={zone} user={user} canManage={canManage} />
         <MembersCard zone={zone} />
       </div>
     </div>
@@ -310,7 +312,7 @@ export default function OverviewTab({ zone }) {
 
 // ESP32-CAM node (firmware_cam/) that auto-uploads the zone's camera feed. Linked via
 // zones.cameraDeviceId ⇄ devices.assignedZoneId — separate from the sensor node's zones.deviceId.
-function CameraCard({ zone, user, isOwner }) {
+function CameraCard({ zone, user, canManage }) {
   const [camera,           setCamera]           = useState(undefined) // undefined=loading, null=not found
   const [availableCameras, setAvailableCameras] = useState([])
   const [camerasLoading,   setCamerasLoading]   = useState(false)
@@ -326,17 +328,17 @@ function CameraCard({ zone, user, isOwner }) {
   }, [zone.cameraDeviceId])
 
   useEffect(() => {
-    if (zone.cameraDeviceId || !user) return
+    if (zone.cameraDeviceId || !user || !canManage) return
     setCamerasLoading(true)
     setSelectedId('')
-    getDocs(query(collection(db, 'devices'), where('userId', '==', user.uid)))
+    getDocs(query(collection(db, 'devices'), where('userId', '==', zone.userId)))
       .then((snap) => {
         setAvailableCameras(snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((d) => d.deviceType === 'camera' && !d.assignedZoneId))
       })
       .finally(() => setCamerasLoading(false))
-  }, [zone.cameraDeviceId, user])
+  }, [zone.cameraDeviceId, zone.userId, user, canManage])
 
   async function assign() {
     if (!selectedId) return
@@ -346,7 +348,7 @@ function CameraCard({ zone, user, isOwner }) {
       await updateDoc(doc(db, 'zones', zone.id), { cameraDeviceId: selectedId })
       await setDoc(doc(db, 'devices', selectedId), {
         assignedZoneId: zone.id,
-        userId: user.uid,
+        userId: zone.userId,  // the owner's board, also when an admin assigns it
       }, { merge: true })
       setSelectedId('')
     } catch {
@@ -386,8 +388,8 @@ function CameraCard({ zone, user, isOwner }) {
         </div>
       )}
       {zone.cameraDeviceId ? (
-        <LinkedDevice dev={camera} icon="photo_camera" missing="Camera not found." onRemove={isOwner && remove} busy={busy} />
-      ) : !isOwner ? (
+        <LinkedDevice dev={camera} icon="photo_camera" missing="Camera not found." onRemove={canManage && remove} busy={busy} />
+      ) : !canManage ? (
         <p className="text-body-md text-on-surface-variant">No camera yet. The zone owner assigns one.</p>
       ) : camerasLoading ? (
         <p className="text-body-md text-on-surface-variant">Loading cameras…</p>

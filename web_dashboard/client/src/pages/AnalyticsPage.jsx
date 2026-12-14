@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   collection, query, where, onSnapshot, getDocs, doc, getDoc, setDoc,
 } from 'firebase/firestore'
@@ -14,6 +15,7 @@ import PageHeader from '../components/layout/PageHeader'
 import Dialog from '../components/ui/Dialog'
 import AiQuotaNote from '../components/AiQuotaNote'
 import { useAuth } from '../context/AuthContext'
+import { withZone } from '../lib/admin'
 import { fetchAiSummary, aiFallbackMessage } from '../lib/aiSummary'
 import { fixRows, fixUpdate, settingsChanged } from '../lib/automationFix'
 import { compliancePercent, plantHealth, plantHealthSummary } from '../lib/plantHealth'
@@ -135,8 +137,9 @@ const isAiResult = (r) => (r?.source === 'ai' || r?.source === 'cache') && !!r.s
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
-  const { user } = useAuth()
-  const [zones,           setZones]           = useState([])
+  const { user, isAdmin } = useAuth()
+  const [ownZones,        setZones]           = useState([])
+  const [extraZone,       setExtraZone]       = useState(null)  // a customer's zone an admin opened by link
   const [selectedZoneId,  setSelectedZoneId]  = useState('all')
   const [timeRange,       setTimeRange]       = useState('7days')
   const [readings,        setReadings]        = useState([])
@@ -169,9 +172,28 @@ export default function AnalyticsPage() {
     )
   }, [user])
 
+  // ?zone=<id> (the zone page's banner, the admin console) selects that zone. An admin's link to a
+  // customer's zone, which isn't in their own list, loads it on its own (once, not live).
+  const [searchParams] = useSearchParams()
+  const linkedZoneId = searchParams.get('zone')
+  useEffect(() => {
+    if (!linkedZoneId || !isAdmin || loadingZones || extraZone?.id === linkedZoneId) return
+    if (ownZones.some(z => z.id === linkedZoneId)) return
+    getDoc(doc(db, 'zones', linkedZoneId))
+      .then(snap => snap.exists() && setExtraZone({ id: snap.id, ...snap.data() }))
+      .catch(err => console.error('Linked zone failed:', err))
+  }, [linkedZoneId, isAdmin, loadingZones, ownZones, extraZone])
+  const zones = withZone(ownZones, extraZone)
+
   // Fetch readings + plants when zone selection or time range changes. Keyed on zone IDs, not
   // `zones`: the bridge rewrites every zone doc each minute, which would refetch (and re-call AI).
   const zoneIdsKey = zones.map(z => z.id).join(',')
+  const linkApplied = useRef(false)
+  useEffect(() => {
+    if (linkApplied.current || !linkedZoneId || !zones.some(z => z.id === linkedZoneId)) return
+    linkApplied.current = true
+    setSelectedZoneId(linkedZoneId)
+  }, [linkedZoneId, zoneIdsKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!zones.length) return
     let cancelled = false
