@@ -9,6 +9,7 @@ import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
 import { modulesOf, zoneModules, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
 import { canManageZone, isVisitingAdmin, withZone } from '../src/lib/admin.js'
+import { awaitingReply, notificationPath, sortRequests } from '../src/lib/support.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const reading = (ms, temperature) => ({ timestamp: new Date(ms), temperature })
@@ -382,4 +383,23 @@ test('withZone adds a zone outside the list once', () => {
   assert.deepEqual(withZone(zones, { id: 'z2' }).map(z => z.id), ['z1', 'z2'])
   assert.equal(withZone(zones, { id: 'z1' }).length, 1)
   assert.equal(withZone(zones, null), zones)
+})
+
+test('awaitingReply: the other side wrote last and it is not resolved', () => {
+  assert.equal(awaitingReply({ status: 'open', lastMessageFrom: 'customer' }, true), true)
+  assert.equal(awaitingReply({ status: 'open', lastMessageFrom: 'customer' }, false), false)
+  assert.equal(awaitingReply({ status: 'in_progress', lastMessageFrom: 'admin' }, false), true)
+  assert.equal(awaitingReply({ status: 'resolved', lastMessageFrom: 'admin' }, false), false)
+})
+
+test('notificationPath: a request first, else its zone, else nowhere', () => {
+  assert.equal(notificationPath({ requestId: 'r1', zoneId: null }), '/help/r1')
+  assert.equal(notificationPath({ zoneId: 'z1' }), '/zones/z1')
+  assert.equal(notificationPath({}), null)
+})
+
+test('sortRequests puts the latest activity first and tolerates a missing time', () => {
+  const t = ms => ({ toMillis: () => ms })
+  const out = sortRequests([{ id: 'a', lastMessageAt: t(1) }, { id: 'b', lastMessageAt: t(3) }, { id: 'c' }])
+  assert.deepEqual(out.map(r => r.id), ['b', 'a', 'c'])
 })

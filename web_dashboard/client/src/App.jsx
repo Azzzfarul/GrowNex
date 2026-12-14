@@ -11,6 +11,8 @@ import AnalyticsPage from './pages/AnalyticsPage'
 import PlantsPage from './pages/PlantsPage'
 import DevicesPage from './pages/DevicesPage'
 import ProfilePage from './pages/ProfilePage'
+import HelpPage from './pages/HelpPage'
+import SupportThreadPage from './pages/SupportThreadPage'
 import Layout from './components/layout/Layout'
 
 function PrivateRoute({ children }) {
@@ -43,6 +45,8 @@ export default function App() {
             <Route path="devices" element={<DevicesPage />} />
             <Route path="devices/:deviceId" element={<DeviceDetailPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="help" element={<HelpPage />} />
+            <Route path="help/:id" element={<SupportThreadPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

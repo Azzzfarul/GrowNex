@@ -7,6 +7,7 @@ const nav = [
   { to: '/plants',    label: 'Plants',    icon: 'potted_plant' },
   { to: '/analytics', label: 'Analytics', icon: 'monitoring' },
   { to: '/devices',   label: 'Devices',   icon: 'router' },
+  { to: '/help',      label: 'Help',      icon: 'support_agent' },
   { to: '/profile',   label: 'Profile',   icon: 'account_circle' },
 ]
 

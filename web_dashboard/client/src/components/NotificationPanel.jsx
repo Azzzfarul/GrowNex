@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNotifications, formatRelative } from '../hooks/useNotifications'
 import Icon from './ui/Icon'
+import { notificationPath } from '../lib/support'
 
 // Leading icon per notification type, tinted by severity
-const TYPE_ICON = { threshold: 'warning', actuator: 'water_drop', daily: 'bedtime' }
+const TYPE_ICON = { threshold: 'warning', actuator: 'water_drop', daily: 'bedtime', support: 'support_agent' }
 const SEVERITY = {
   info:     'bg-secondary-container text-on-secondary-container',
   warn:     'bg-warning-container text-on-warning-container',
@@ -27,7 +28,8 @@ export default function NotificationBell() {
   const openRow = (n) => {
     markRead(n.id)
     setOpen(false)
-    if (n.zoneId) navigate(`/zones/${n.zoneId}`)
+    const path = notificationPath(n)
+    if (path) navigate(path)
   }
 
   return (
