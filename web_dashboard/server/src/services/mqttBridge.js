@@ -680,6 +680,9 @@ export function lightCron(schedStr) {
 
 // "MON 06:00"    → "0 6 * * 1"    (weekly, specific day)
 const DAY_MAP = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 }
+// Watering entries are "07:00" (every day) or "MON 07:00" (that weekday only, like fertilizing).
+export const waterCron = (schedStr) => (/^[A-Z]{3}\s/i.test(schedStr.trim()) ? weeklyCron(schedStr) : dailyCron(schedStr))
+
 export function weeklyCron(schedStr) {
   const [day, time] = schedStr.trim().split(' ')
   const [h, m]      = time.split(':').map(Number)
@@ -729,7 +732,7 @@ function scheduleCronJobsForZone(zoneId, config) {
 
   if (config.autoWateringEnabled) {
     const waterDuration = (config.wateringDuration ?? 300) * 1000
-    each(config.wateringSchedule, s => add(dailyCron(s), () => runScheduled(zoneId, 'irrigation', waterDuration)))
+    each(config.wateringSchedule, s => add(waterCron(s), () => runScheduled(zoneId, 'irrigation', waterDuration)))
   }
 
   if (config.autoLightingEnabled) {

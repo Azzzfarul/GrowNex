@@ -9,7 +9,7 @@ import EmptyState from '../../components/ui/EmptyState'
 import { useAuth } from '../../context/AuthContext'
 import { fetchAutomationPlan, aiFallbackMessage } from '../../lib/aiSummary'
 import AiQuotaNote from '../../components/AiQuotaNote'
-import { scheduleList, upsertSchedule } from '../../lib/schedules'
+import { scheduleList, upsertSchedule, upsertWatering, wateringLabel, DAYS } from '../../lib/schedules'
 
 const SAVE_FAILED = "Couldn't save the change. Please try again."
 const MAX_WATERING_S = 900, MAX_FERTILIZING_S = 900  // validatePlan's caps (server/src/services/aiAnalytics.js)
@@ -37,16 +37,23 @@ function ScheduleList({ kind, label, placeholder, support, list, onChange, onPen
   const [draft,   setDraft]   = useState('')
   const [editing, setEditing] = useState(-1)  // index of the entry in the field, or -1 when adding
   const [error,   setError]   = useState(null)
+  const [days,    setDays]    = useState([])  // watering only: the weekdays chosen, none = every day
+  const water = kind === 'water'
   // Tells the tab a typed time hasn't been added yet, so Save can't silently drop it.
   useEffect(() => { onPending(kind, !!draft.trim()); return () => onPending(kind, false) }, [kind, draft])
 
   function submit() {
-    const r = upsertSchedule(list, kind, draft, editing)
+    const r = water ? upsertWatering(list, draft, days, editing) : upsertSchedule(list, kind, draft, editing)
     if (r.error) return setError(r.error)
-    onChange(r.list); setDraft(''); setEditing(-1); setError(null)
+    onChange(r.list); setDraft(''); setEditing(-1); setError(null); setDays([])
   }
-  function reset() { setDraft(''); setEditing(-1); setError(null) }
-  function edit(i) { setDraft(list[i]); setEditing(i); setError(null) }
+  function reset() { setDraft(''); setEditing(-1); setError(null); setDays([]) }
+  function edit(i) {
+    const weekday = water && /^[A-Z]{3} /i.test(list[i].trim())
+    setDraft(weekday ? list[i].trim().slice(4) : list[i]); setDays(weekday ? [list[i].trim().slice(0, 3).toUpperCase()] : [])
+    setEditing(i); setError(null)
+  }
+  const toggleDay = (d) => { setDays(days.includes(d) ? days.filter(x => x !== d) : [...days, d]); setError(null) }
   function remove(i) {
     onChange(list.filter((_, j) => j !== i))
     if (editing === i) reset()
@@ -55,6 +62,18 @@ function ScheduleList({ kind, label, placeholder, support, list, onChange, onPen
 
   return (
     <div className="sm:col-span-3">
+      {water && (
+        <div role="group" aria-label="Watering days" className="flex flex-wrap gap-2 mb-3">
+          <button type="button" onClick={() => setDays([])} aria-pressed={days.length === 0}
+            className={`chip ${days.length === 0 ? 'bg-secondary-container text-on-secondary-container' : ''}`}>Every day</button>
+          {DAYS.map((d) => (
+            <button type="button" key={d} onClick={() => toggleDay(d)} aria-pressed={days.includes(d)}
+              className={`chip ${days.includes(d) ? 'bg-secondary-container text-on-secondary-container' : ''}`}>
+              {d[0]}{d.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex items-start gap-2">
         <TextField
           className="flex-1 max-w-xs" label={editing >= 0 ? `Edit ${label.toLowerCase()}` : label}
@@ -74,7 +93,7 @@ function ScheduleList({ kind, label, placeholder, support, list, onChange, onPen
           {list.map((v, i) => (
             <li key={v} className={`flex items-center gap-2 pl-4 pr-1 h-12 ${editing === i ? 'bg-secondary-container text-on-secondary-container' : ''}`}>
               <Icon name="schedule" size={18} className="text-on-surface-variant" />
-              <span className="flex-1 text-body-lg tabular-nums">{v}</span>
+              <span className="flex-1 text-body-lg tabular-nums">{water ? wateringLabel(v) : v}</span>
               <button type="button" onClick={() => edit(i)} className="icon-btn icon-btn-sm" aria-label={`Edit ${v}`} data-tip="Edit"><Icon name="edit" size={18} /></button>
               <button type="button" onClick={() => remove(i)} className="icon-btn icon-btn-sm" aria-label={`Delete ${v}`} data-tip="Delete"><Icon name="delete" size={18} /></button>
             </li>
@@ -387,14 +406,14 @@ export default function AutomationTab({ zone }) {
         <ToggleSetting
           icon="water_drop"
           title="Water automation"
-          subtitle="Water when moisture drops below the threshold, and at set daily times"
+          subtitle="Water when moisture drops below the threshold, and at set times: every day or on chosen days"
           value={autoWater}
           busy={savingToggle.autoWateringEnabled}
           onChange={(v) => { setAutoWater(v); saveToggle({ autoWateringEnabled: v }, () => setAutoWater(!v)) }}
         >
           <TextField label="Threshold (%)" type="number" value={waterThresh} onChange={(e) => setWaterThresh(e.target.value)} placeholder="e.g. 30" />
           <TextField label="Duration (s)" type="number" value={waterDuration} onChange={(e) => setWaterDuration(e.target.value)} placeholder="300" support={runCap(MAX_WATERING_S)} />
-          <ScheduleList key={`water${formEpoch}`} kind="water" onPending={onPending} label="Daily time" list={waterSched} onChange={setWaterSched} placeholder="07:00" support="24-hour, e.g. 07:00" />
+          <ScheduleList key={`water${formEpoch}`} kind="water" onPending={onPending} label="Watering time" list={waterSched} onChange={setWaterSched} placeholder="07:00" support="24-hour, e.g. 07:00, on the days picked above" />
         </ToggleSetting>
 
         {hasLight && (

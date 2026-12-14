@@ -474,7 +474,7 @@ class _AutomationTabState extends State<AutomationTab> {
             if (_aiPlan != null) _buildAiPlanPreview(),
             _buildToggleSetting(
               title: 'Water automation',
-              subtitle: 'Trigger at moisture threshold or set daily times',
+              subtitle: 'Trigger at moisture threshold, or at set times every day or on chosen days',
               value: _autoWater,
               busy: _savingToggles.contains('autoWateringEnabled'),
               onChanged: (v) {
@@ -503,7 +503,7 @@ class _AutomationTabState extends State<AutomationTab> {
                   const SizedBox(height: 12),
                   _ScheduleList(
                     key: ValueKey('water$_formEpoch'),
-                    kind: 'water', onPending: _setPending, label: 'Daily time (e.g. 07:00)',
+                    kind: 'water', onPending: _setPending, label: 'Watering time (e.g. 07:00)',
                     list: _waterSchedule,
                     onChanged: (l) => setState(() => _waterSchedule = l),
                   ),
@@ -674,6 +674,8 @@ class _ScheduleListState extends State<_ScheduleList> with AutomaticKeepAliveCli
   final _ctrl = TextEditingController();
   int _editing = -1;  // index of the entry in the field, or -1 when adding
   String? _error;
+  List<String> _days = [];  // watering only: the weekdays chosen, none = every day
+  bool get _water => widget.kind == 'water';
 
   @override
   void dispose() {
@@ -686,7 +688,9 @@ class _ScheduleListState extends State<_ScheduleList> with AutomaticKeepAliveCli
   }
 
   void _submit() {
-    final r = upsertSchedule(widget.list, widget.kind, _ctrl.text, _editing);
+    final r = _water
+        ? upsertWatering(widget.list, _ctrl.text, _days, _editing)
+        : upsertSchedule(widget.list, widget.kind, _ctrl.text, _editing);
     if (r.error != null) return setState(() => _error = r.error);
     widget.onChanged(r.list!);
     _reset();
@@ -697,13 +701,17 @@ class _ScheduleListState extends State<_ScheduleList> with AutomaticKeepAliveCli
       _ctrl.clear();
       _editing = -1;
       _error = null;
+      _days = [];
     });
     widget.onPending(widget.kind, false);
   }
 
   void _edit(int i) {
+    final entry = widget.list[i].trim();
+    final weekday = _water && RegExp(r'^[A-Za-z]{3} ').hasMatch(entry);
     setState(() {
-      _ctrl.text = widget.list[i];
+      _ctrl.text = weekday ? entry.substring(4) : widget.list[i];
+      _days = weekday ? [entry.substring(0, 3).toUpperCase()] : [];
       _editing = i;
       _error = null;
     });
@@ -727,6 +735,29 @@ class _ScheduleListState extends State<_ScheduleList> with AutomaticKeepAliveCli
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_water) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                label: const Text('Every day'),
+                selected: _days.isEmpty,
+                onSelected: (_) => setState(() { _days = []; _error = null; }),
+              ),
+              for (final d in scheduleDays)
+                FilterChip(
+                  label: Text('${d[0]}${d.substring(1).toLowerCase()}'),
+                  selected: _days.contains(d),
+                  onSelected: (on) => setState(() {
+                    _days = on ? [..._days, d] : _days.where((x) => x != d).toList();
+                    _error = null;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -777,7 +808,8 @@ class _ScheduleListState extends State<_ScheduleList> with AutomaticKeepAliveCli
                     selected: _editing == i,
                     selectedTileColor: cs.secondaryContainer,
                     leading: const Icon(Icons.schedule, size: 20),
-                    title: Text(widget.list[i], style: Theme.of(context).textTheme.bodyLarge),
+                    title: Text(_water ? wateringLabel(widget.list[i]) : widget.list[i],
+                        style: Theme.of(context).textTheme.bodyLarge),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

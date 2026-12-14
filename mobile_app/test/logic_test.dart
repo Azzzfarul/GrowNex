@@ -379,6 +379,26 @@ void moreTests() {
     });
   });
 
+  test('watering on chosen weekdays', () {
+    // Monday and Thursday: one entry per day, sorted by weekday
+    expect(upsertWatering([], '7:00', ['THU', 'MON']).list, ['MON 07:00', 'THU 07:00']);
+    // No day, or all seven, is one every-day entry
+    expect(upsertWatering([], '07:00', []).list, ['07:00']);
+    expect(upsertWatering([], '07:00', ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']).list, ['07:00']);
+    // Typed by hand works too
+    expect(upsertSchedule([], 'water', 'sun 7:00').list, ['SUN 07:00']);
+    // An every-day time clashes with the same time on one day, both ways
+    expect(upsertSchedule(['07:00'], 'water', 'MON 07:00').error, contains('already waters every day'));
+    expect(upsertSchedule(['MON 07:00'], 'water', '07:00').error, contains('MON 07:00 is already in the list'));
+    expect(upsertSchedule(['07:00'], 'water', 'MON 17:00').list, ['07:00', 'MON 17:00']);
+    // All or nothing: a clash on one day adds none of them
+    expect(upsertWatering(['WED 07:00'], '07:00', ['MON', 'WED']).error, contains('already in the list'));
+    // Editing replaces the entry with the chosen days
+    expect(upsertWatering(['07:00', '17:00'], '08:00', ['SAT', 'SUN'], 0).list, ['17:00', 'SAT 08:00', 'SUN 08:00']);
+    expect(wateringLabel('07:00'), 'Every day 07:00');
+    expect(wateringLabel('thu 7:00'), 'Thu 07:00');
+  });
+
   test('settingsChanged spots settings saved after the AI checked its fix', () {
     final basis = {
       'autoWateringEnabled': true, 'wateringThreshold': 40, 'wateringSchedule': ['07:00'], 'wateringDuration': 300,

@@ -20,9 +20,10 @@ function avg(arr) {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
 }
 
-const TIME_RE  = /^([01]\d|2[0-3]):[0-5]\d$/
 const LIGHT_RE = /^([01]\d|2[0-3]):[0-5]\d\s*[–-]\s*([01]\d|2[0-3]):[0-5]\d$/
 const FERT_RE  = /^(MON|TUE|WED|THU|FRI|SAT|SUN) ([01]\d|2[0-3]):[0-5]\d$/
+// Watering: "07:00" every day, or "MON 07:00" on that weekday only
+const WATER_RE = /^((MON|TUE|WED|THU|FRI|SAT|SUN) )?([01]\d|2[0-3]):[0-5]\d$/
 
 function lightScheduleFor(condition) {
   switch (condition) {
@@ -48,17 +49,24 @@ const lightRanges = w => {
 // Touching counts: one window's "off" and the next one's "on" in the same minute fire in no set order.
 const windowsClash = (a, b) => lightRanges(a).some(([s1, e1]) => lightRanges(b).some(([s2, e2]) => s1 <= e2 && s2 <= e1))
 const SCHEDULE = {
-  water: { re: TIME_RE,  max: 4, period: 1440 },
+  water: { re: WATER_RE, max: 7 },
   light: { re: LIGHT_RE, max: 2 },
-  fert:  { re: FERT_RE,  max: 3, period: 10080 },
+  fert:  { re: FERT_RE,  max: 3 },
+}
+// Minutes between two pump runs. Two weekday entries are compared across the week; an every-day
+// entry also runs on each weekday, so against it only the time of day counts.
+const weekday = v => /^[A-Z]/.test(v)
+function runGap(a, b) {
+  const week = weekday(a) && weekday(b), period = week ? 10080 : 1440
+  const d = Math.abs(week ? startOf(a) - startOf(b) : minutes(a.slice(-5)) - minutes(b.slice(-5)))
+  return Math.min(d, period - d)
 }
 
 // Keeps the valid entries of a model-suggested list (or single string), sorted, dropping duplicates,
 // light windows that are empty or clash with an earlier one, and pump runs that would overlap or
 // touch (no more than durationS apart, so they never chain toward the firmware's pump limit).
 export function cleanSchedule(v, kind, durationS = 0, allowed = () => true) {
-  const { re, max, period } = SCHEDULE[kind]
-  const gap = (a, b) => { const d = Math.abs(startOf(a) - startOf(b)); return Math.min(d, period - d) }
+  const { re, max } = SCHEDULE[kind]
   const kept = []
   for (const x of [].concat(v ?? [])) {
     if (kept.length === max) break
@@ -67,7 +75,7 @@ export function cleanSchedule(v, kind, durationS = 0, allowed = () => true) {
     if (!re.test(e) || !allowed(e) || kept.includes(e)) continue   // before spacing/cap: a dropped time takes no slot
     if (kind === 'light'
       ? e.slice(0, 5) === e.slice(6) || kept.some(w => windowsClash(w, e))   // on = off, or clashes
-      : kept.some(k => gap(k, e) * 60 <= durationS)) continue
+      : kept.some(k => runGap(k, e) * 60 <= durationS)) continue
     kept.push(e)
   }
   return kept.sort((a, b) => startOf(a) - startOf(b))
@@ -81,7 +89,7 @@ const droughtTolerant = plants =>
   plants.length > 0 && plants.every(p => p.preferredMoistureMax != null && p.preferredMoistureMax <= 40)
 // no watering at night (wet leaves overnight invite fungus), nor in the midday sun outdoors
 function goodWateringTime(t, zoneType) {
-  const m = minutes(t)
+  const m = minutes(t.slice(-5))   // the time of day, also of a "MON 07:00" entry
   if (m >= 20 * 60 || m < 5 * 60) return false
   return !(zoneType === 'outdoor' && m >= 10 * 60 && m < 16 * 60)
 }
@@ -125,7 +133,7 @@ export function buildSummaryMessages(input) {
     '}',
     'A "fix" may only change these automation fields, and only when the zone can do it:',
     '  autoWateringEnabled (boolean), wateringThreshold (soil moisture %, irrigation fires below it),',
-    '  wateringSchedule (daily "HH:MM" list), wateringDuration (seconds, 60-900),',
+    '  wateringSchedule ("HH:MM" every day, or "DDD HH:MM" on that weekday only), wateringDuration (seconds, 60-900),',
     '  autoLightingEnabled, lightingSchedule ("HH:MM–HH:MM" list)    -- only if hasLightingModule,',
     '  autoFertilizingEnabled, fertilizingSchedule ("DDD HH:MM" list), fertilizingDuration (seconds, 60-900) -- only if hasFertilizerModule.',
     'Include only the fields you change; a list replaces the current list, so repeat the times to keep.',
@@ -243,7 +251,7 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
     '  "plan": {',
     '    "autoWateringEnabled": boolean,',
     '    "wateringThreshold": number|null,    // soil moisture %, fire irrigation below this',
-    '    "wateringSchedule": string[],        // daily top-up times "HH:MM", 0-4 entries',
+    '    "wateringSchedule": string[],        // top-up times: "HH:MM" every day, or "DDD HH:MM" (e.g. "MON 07:00") on that weekday only; 0-7 entries',
     '    "wateringDuration": number|null,     // seconds, 60-900',
     '    "autoLightingEnabled": boolean,      // false if the zone has no lighting module',
     '    "lightingSchedule": string[],        // daily on–off windows "HH:MM–HH:MM", usually 1, at most 2',
@@ -261,6 +269,8 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
     'moisture) or hot, dry readings. Never water between 20:00 and 05:00, and in outdoor zones not between',
     '10:00 and 16:00. Space times at least 4 hours apart. For drought-tolerant plants (every preferred',
     'moisture max 40 or less, e.g. cacti and succulents) leave wateringSchedule empty: the threshold waters them.',
+    'Plants that want water only every few days (moderate preferred moisture) get weekday entries instead of an',
+    'every-day time, e.g. ["MON 07:00", "THU 07:00"]; keep the current entries when they already suit the plants.',
     'Lighting: the grow light supplements daylight. Use one window lasting targetLightHours (8 h for low,',
     '11 h for medium, 14 h for high light). Start it in the morning and end it by 22:00. Windows must not',
     'overlap or touch.',

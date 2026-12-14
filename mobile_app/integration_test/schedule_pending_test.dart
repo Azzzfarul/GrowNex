@@ -31,12 +31,12 @@ void main() {
       await tap(t, find.text('Pend zone'));
       await tap(t, find.text('Automation'));
       // 1) Scrolled out of view: the typed time survives
-      await type(t, field('Daily time (e.g. 07:00)'), '18:00');
+      await type(t, field('Watering time (e.g. 07:00)'), '18:00');
       final page = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).last;
       for (final dy in [-3000.0, 3000.0]) { await t.drag(page, Offset(0, dy)); await t.pumpAndSettle(); }
       expect(find.text('18:00'), findsOneWidget, reason: 'typed time kept while scrolled away');
-      await tap(t, field('Daily time (e.g. 07:00)'));
-      await type(t, field('Daily time (e.g. 07:00)'), '');
+      await tap(t, field('Watering time (e.g. 07:00)'));
+      await type(t, field('Watering time (e.g. 07:00)'), '');
       // 2) The fertilizer list goes away with a typed time in it: Save must not stay blocked
       await tap(t, field('Weekly time'));
       await type(t, field('Weekly time'), 'TUE 06:00');
