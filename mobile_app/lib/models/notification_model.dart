@@ -5,12 +5,13 @@ class AppNotification {
   final String userId;
   final String? zoneId;
   final String? zoneName;
-  final String type;      // 'threshold' | 'actuator' | 'daily'
+  final String type;      // 'threshold' | 'actuator' | 'daily' | 'support'
   final String severity;  // 'info' | 'warn' | 'critical'
   final String title;
   final String message;
   final bool isRead;
   final DateTime? createdAt;
+  final String? requestId;  // support notifications: the help request to open
 
   AppNotification({
     required this.id,
@@ -23,6 +24,7 @@ class AppNotification {
     required this.message,
     this.isRead = false,
     this.createdAt,
+    this.requestId,
   });
 
   factory AppNotification.fromDocument(DocumentSnapshot doc) {
@@ -39,6 +41,7 @@ class AppNotification {
       message: m['message'] as String? ?? '',
       isRead: m['isRead'] as bool? ?? false,
       createdAt: created is Timestamp ? created.toDate() : (created is DateTime ? created : null),
+      requestId: m['requestId'] as String?,
     );
   }
 }
