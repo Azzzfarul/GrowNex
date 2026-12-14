@@ -8,7 +8,7 @@ import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
 import { modulesOf, zoneModules, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
-import { canManageZone, isVisitingAdmin, withZone } from '../src/lib/admin.js'
+import { canManageZone, isVisitingAdmin, withZone, overviewCounts, zonesWithout } from '../src/lib/admin.js'
 import { awaitingReply, notificationPath, sortRequests } from '../src/lib/support.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
@@ -402,4 +402,20 @@ test('sortRequests puts the latest activity first and tolerates a missing time',
   const t = ms => ({ toMillis: () => ms })
   const out = sortRequests([{ id: 'a', lastMessageAt: t(1) }, { id: 'b', lastMessageAt: t(3) }, { id: 'c' }])
   assert.deepEqual(out.map(r => r.id), ['b', 'a', 'c'])
+})
+
+test('overviewCounts buckets zones by status and boards by state', () => {
+  assert.deepEqual(overviewCounts({
+    users: [{}, {}],
+    zones: [{ status: 'healthy' }, { status: 'critical' }, { status: 'attention' }, {}],
+    devices: [{ userId: 'u', status: 'online' }, { userId: 'u', status: 'offline' }, { userId: '', status: 'online' }],
+    requests: [{ status: 'open' }, { status: 'in_progress' }, { status: 'resolved' }],
+  }), { users: 2, zones: { healthy: 1, attention: 1, critical: 1, unknown: 1 },
+        devices: { online: 1, offline: 1, unclaimed: 1 }, openRequests: 2 })
+})
+
+test('zonesWithout offers only zones free for that board type', () => {
+  const zones = [{ id: 'a', deviceId: 'X' }, { id: 'b', cameraDeviceId: 'C' }, { id: 'c' }]
+  assert.deepEqual(zonesWithout(zones, 'indoor').map(z => z.id), ['b', 'c'])
+  assert.deepEqual(zonesWithout(zones, 'camera').map(z => z.id), ['a', 'c'])
 })
