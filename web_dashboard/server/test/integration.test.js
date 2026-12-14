@@ -1065,6 +1065,47 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await open('gina', { kind: 'setup', subject: 's5', message: 'm' })).status, 409, 'the 6th open request')
   })
 
+  test('admin routes: admins only; list, disable, grant and delete users', async () => {
+    const B = users.bob.uid, D = users.dana.uid, G = users.gina.uid
+    const call = (who, path, method = 'GET', body) => api(`/api/admin${path}`, { token: users[who].token, method, body })
+    await signUp('frank')
+    const F = users.frank.uid
+    await db.doc('zones/zoneAdmF').set({ userId: F, memberIds: [F], zoneName: 'Frank patio', status: 'healthy' })
+    assert.equal((await api('/api/support', { token: users.frank.token, method: 'POST', body: { kind: 'setup', subject: 'Set up', message: 'Please' } })).status, 201)
+
+    assert.equal((await call('bob', '/users')).status, 403, 'admins only')
+    const list = await call('dana', '/users')
+    assert.equal(list.status, 200)
+    const byUid = Object.fromEntries((await list.json()).users.map(u => [u.uid, u]))
+    assert.equal(byUid[G].email, 'gina@test.local')
+    assert.ok(byUid[G].zoneCount >= 1, 'zones counted')
+    assert.ok(byUid[G].deviceCount >= 1, 'boards counted')
+    assert.equal(byUid[G].admin, false)
+    assert.equal(byUid[G].disabled, false)
+    assert.equal(byUid[D].admin, true)
+
+    assert.equal((await call('dana', `/users/${B}/disabled`, 'POST', { disabled: true })).status, 200)
+    assert.equal((await auth.getUser(B)).disabled, true)
+    assert.equal((await api('/api/auth/me', { token: users.bob.token })).status, 401, 'a disabled login is refused at once')
+    assert.equal((await call('dana', `/users/${B}/disabled`, 'POST', { disabled: false })).status, 200)
+    await signIn('bob')
+    assert.equal((await call('dana', `/users/${B}/disabled`, 'POST', { disabled: 'yes' })).status, 400)
+
+    assert.equal((await call('dana', `/users/${D}/admin`, 'POST', { admin: false })).status, 400, 'not her own role')
+    assert.equal((await call('dana', `/users/${G}/admin`, 'POST', { admin: true })).status, 200)
+    assert.equal((await auth.getUser(G)).customClaims?.admin, true)
+    assert.equal((await call('dana', `/users/${G}/admin`, 'POST', { admin: false })).status, 200)
+    assert.equal((await auth.getUser(G)).customClaims?.admin, undefined)
+    await signIn('gina')   // revoking signed her out
+
+    assert.equal((await call('dana', `/users/${D}`, 'DELETE')).status, 400, 'not herself')
+    assert.equal((await call('dana', '/users/nobody', 'DELETE')).status, 404)
+    assert.equal((await call('dana', `/users/${F}`, 'DELETE')).status, 200)
+    await assert.rejects(auth.getUser(F))
+    assert.equal((await docData('zones/zoneAdmF')), undefined)
+    assert.equal((await db.collection('supportRequests').where('userId', '==', F).get()).size, 0)
+  })
+
   test('account deletion removes all of the user’s data and nobody else’s', async () => {
     const A = users.alice.uid
     await db.doc(`zones/${ids.zoneA}/aiCache/today`).set({ payload: {} })
@@ -1077,6 +1118,9 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
       await db.doc(`plantDiagnoses/${id}`).set({ userId: users[who].uid, plantId: 'p', storagePath, ...(zoneId && { zoneId }) })
     }
     await db.doc(`aiQuota/${A}`).set({ day: '2026-01-01', used: { diagnosis: 1 } })
+    const help = await api('/api/support', { token: users.alice.token, method: 'POST', body: { kind: 'problem', subject: 'Bye', message: 'Leaving' } })
+    assert.equal(help.status, 201)
+    const { id: helpId } = await help.json()
 
     const res = await api('/api/auth/me', { token: users.alice.token, method: 'DELETE' })
     assert.equal(res.status, 200, await res.text())
@@ -1084,6 +1128,8 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     for (const sub of ['statsDaily', 'aiCache', 'snapshots'])
       assert.equal((await db.collection(`zones/${ids.zoneA}/${sub}`).get()).size, 0, `${sub} deleted`)
     assert.equal((await db.collection('zones').where('userId', '==', A).get()).size, 0)
+    assert.equal((await db.collection('supportRequests').where('userId', '==', A).get()).size, 0, 'her help requests')
+    assert.equal((await db.collection(`supportRequests/${helpId}/messages`).get()).size, 0, 'and their messages')
     assert.equal((await db.collection('plants').where('zoneId', '==', ids.zoneA).get()).size, 0)
     assert.equal((await db.doc(`automationConfig/${ids.zoneA}`).get()).exists, false)
     assert.equal((await db.collection('devices').where('userId', '==', A).get()).size, 0)
