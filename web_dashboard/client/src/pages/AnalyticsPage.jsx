@@ -15,7 +15,7 @@ import PageHeader from '../components/layout/PageHeader'
 import Dialog from '../components/ui/Dialog'
 import AiQuotaNote from '../components/AiQuotaNote'
 import { useAuth } from '../context/AuthContext'
-import { withZone } from '../lib/admin'
+import { withZone, canManageZone } from '../lib/admin'
 import { fetchAiSummary, aiFallbackMessage } from '../lib/aiSummary'
 import { fixRows, fixUpdate, settingsChanged } from '../lib/automationFix'
 import { compliancePercent, plantHealth, plantHealthSummary } from '../lib/plantHealth'
@@ -354,7 +354,7 @@ export default function AnalyticsPage() {
   const fitted       = sensorsOf(selectedZone)
   const notMeasured  = selectedZone?.deviceId ? notMeasuredText(selectedZone) : null
   const monitored    = fitted.climate || fitted.light || fitted.moisture
-  const isOwner      = selectedZone?.userId === user?.uid  // the board's settings belong to the zone owner
+  const canManage    = canManageZone(selectedZone, user, isAdmin)  // the board's settings: the zone owner's, or an admin's
 
   // Summary card values from live latestXxx fields
   const avgTemp     = avg(activeZones.map(z => z.latestTemp).filter(v => v != null))
@@ -525,15 +525,15 @@ export default function AnalyticsPage() {
         {notMeasured && monitored && (
           <p className="flex items-center gap-2 text-body-md text-on-surface-variant">
             <Icon name="info" size={20} />{notMeasured}
-            {isOwner && <> · <Link to={`/devices/${selectedZone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
+            {canManage && <> · <Link to={`/devices/${selectedZone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
           </p>
         )}
 
         {/* Trend charts */}
         {!monitored ? (
           <EmptyState icon="sensors_off" title="This zone isn't monitored"
-            body={`Its sensor node has no sensors ticked, so there are no trends to show.${isOwner ? ' Tick the fitted sensors in Device settings.' : ''}`}
-            action={isOwner && <Link to={`/devices/${selectedZone.deviceId}`} className="btn-tonal">Device settings</Link>} />
+            body={`Its sensor node has no sensors ticked, so there are no trends to show.${canManage ? ' Tick the fitted sensors in Device settings.' : ''}`}
+            action={canManage && <Link to={`/devices/${selectedZone.deviceId}`} className="btn-tonal">Device settings</Link>} />
         ) : (
         <div className={`grid grid-cols-1 gap-6 lg:grid-cols-2 transition-opacity ${loadingReadings ? 'opacity-50' : ''}`}>
           {[

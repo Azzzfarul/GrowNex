@@ -56,9 +56,12 @@ export async function deleteAccount(uid) {
 
     // The user's own diagnoses left elsewhere (zones shared with them, or ones they left;
     // photos first, so a retry still finds them through the docs), and their daily AI counts.
-    await bucket.deleteFiles({ prefix: `plantDiagnoses/${uid}/` })
+    // Not those made as an admin in a customer's zone (byAdmin): they're that customer's records.
     const ownDiagSnap = await db.collection('plantDiagnoses').where('userId', '==', uid).get()
-    ownDiagSnap.docs.forEach(d => del(d.ref))
+    const kept = new Set(ownDiagSnap.docs.filter(d => d.data().byAdmin === true).map(d => d.data().storagePath))
+    const [diagFiles] = await bucket.getFiles({ prefix: `plantDiagnoses/${uid}/` })
+    await Promise.all(diagFiles.filter(f => !kept.has(f.name)).map(f => f.delete({ ignoreNotFound: true })))
+    ownDiagSnap.docs.filter(d => d.data().byAdmin !== true).forEach(d => del(d.ref))
     del(db.collection('aiQuota').doc(uid))
     del(db.collection('diagnosisQuota').doc(uid))   // the counts' old home, before aiQuota
     // Zones shared with this user (owned ones are gone by now): leave them.

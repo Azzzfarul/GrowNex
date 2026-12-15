@@ -1,6 +1,8 @@
 // Help requests (routes/support.js): what customers and admins send, checked before anything is
 // written. Over-long text is refused, not cut: the apps cap their fields at the same lengths.
-export const SUPPORT_LIMITS = { subject: 120, message: 2000, phone: 30, open: 5 }
+// daily: what a customer may send a day (new requests plus replies), so a script can't flood the admins
+// or spend the Firestore write budget.
+export const SUPPORT_LIMITS = { subject: 120, message: 2000, phone: 30, open: 5, daily: 30 }
 export const KINDS = ['setup', 'problem']
 export const STATUSES = ['open', 'in_progress', 'resolved']
 

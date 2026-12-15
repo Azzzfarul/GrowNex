@@ -10,11 +10,19 @@ import verifyToken from '../middleware/verifyToken.js'
 import { isAdmin, canUseZone } from '../services/zoneMembers.js'
 import { adminUids } from '../services/adminRole.js'
 import { notify } from '../services/notifications.js'
+import { reserveAi } from '../services/aiQuota.js'
 import { parseNewRequest, parseMessage, parseUpdate, SUPPORT_LIMITS } from '../services/support.js'
 
 const router = Router()
 const requests = () => getFirestore().collection('supportRequests')
 const preview = (t) => (t.length > 140 ? `${t.slice(0, 139)}…` : t)
+// A customer's unresolved requests: new requests and replies that reopen one both stay under the cap.
+const openCount = async (uid) => (await requests().where('userId', '==', uid).get()).docs.filter(d => d.data().status !== 'resolved').length
+const TOO_MANY_OPEN = { error: `You already have ${SUPPORT_LIMITS.open} open requests. Add to one of those instead.` }
+const TOO_MANY_TODAY = { error: "You've sent a lot of messages today. Please try again tomorrow." }
+// Takes one of the customer's posts for today, counted with the AI uses in aiQuota/{uid} (a transaction,
+// so parallel posts can't all pass). Called right before the write.
+const reservePost = (uid) => reserveAi(getFirestore(), uid, 'support', { max: SUPPORT_LIMITS.daily })
 const STATUS_TITLES = { open: 'Request reopened', in_progress: 'Your request is being handled', resolved: 'Request resolved' }
 
 // Awaited so the notification exists when the route answers; notify() never throws.
@@ -43,10 +51,8 @@ router.post('/', verifyToken, async (req, res) => {
       if (!zone.exists || !canUseZone(zone.data(), req.user)) return res.status(403).json({ error: "That zone isn't one of yours." })
       zoneName = zone.data().zoneName ?? null
     }
-    const mine = await requests().where('userId', '==', req.user.uid).get()
-    if (mine.docs.filter(d => d.data().status !== 'resolved').length >= SUPPORT_LIMITS.open) {
-      return res.status(409).json({ error: `You already have ${SUPPORT_LIMITS.open} open requests. Add to one of those instead.` })
-    }
+    if (await openCount(req.user.uid) >= SUPPORT_LIMITS.open) return res.status(409).json(TOO_MANY_OPEN)
+    if (!(await reservePost(req.user.uid)).ok) return res.status(429).json(TOO_MANY_TODAY)
 
     const ref = requests().doc()
     const now = FieldValue.serverTimestamp()
@@ -79,6 +85,10 @@ router.post('/:id/messages', verifyToken, async (req, res) => {
     // The customer always writes as the customer, even when they are an admin too.
     const fromAdmin = r.userId !== req.user.uid
     if (fromAdmin && !isAdmin(req.user)) return res.status(403).json({ error: 'Forbidden' })
+    if (!fromAdmin) {
+      if (r.status === 'resolved' && await openCount(req.user.uid) >= SUPPORT_LIMITS.open) return res.status(409).json(TOO_MANY_OPEN)
+      if (!(await reservePost(req.user.uid)).ok) return res.status(429).json(TOO_MANY_TODAY)
+    }
 
     const now = FieldValue.serverTimestamp()
     const msgRef = ref.collection('messages').doc()

@@ -919,6 +919,11 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal('admin' in ((await docData(`users/${users.erin.uid}`)) ?? {}), false)
     // Revoking signs her out everywhere: the token that carried the claim no longer works
     assert.equal((await api('/api/auth/me', { token: users.erin.token })).status, 401)
+    // A revoke whose claim change failed: the claim outlives the users.admin mirror, and the API ignores it
+    await auth.setCustomUserClaims(users.erin.uid, { admin: true })
+    await signIn('erin')
+    assert.equal((await api('/api/admin/users', { token: users.erin.token })).status, 403, 'a claim without the mirror is no admin')
+    await auth.setCustomUserClaims(users.erin.uid, null)
 
     await signIn('dana')   // later tests need a token that carries the claim
   })
@@ -1066,6 +1071,20 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
 
     for (let i = 0; i < 4; i++) assert.equal((await open('gina', { kind: 'setup', subject: `s${i}`, message: 'm' })).status, 201)
     assert.equal((await open('gina', { kind: 'setup', subject: 's5', message: 'm' })).status, 409, 'the 6th open request')
+
+    // A reply reopens a resolved request, so it counts toward the cap too
+    assert.equal((await call('dana', `/${id}`, 'PATCH', { status: 'resolved' })).status, 200)
+    const fifth = await open('gina', { kind: 'setup', subject: 's6', message: 'm' })
+    assert.equal(fifth.status, 201)
+    assert.equal((await call('gina', `/${id}/messages`, 'POST', { text: 'Again' })).status, 409, 'a reply that would make a 6th open one')
+    assert.equal((await docData(`supportRequests/${id}`)).status, 'resolved')
+
+    // 30 customer posts a day, requests plus replies; admins aren't counted
+    const { id: openId } = await fifth.json()
+    await db.doc(`aiQuota/${G}`).set({ day: new Date().toISOString().slice(0, 10), used: { support: 30 } }, { merge: true })
+    assert.equal((await call('gina', `/${openId}/messages`, 'POST', { text: 'More' })).status, 429, 'the 31st post today')
+    assert.equal((await call('dana', `/${openId}/messages`, 'POST', { text: 'Reply' })).status, 201)
+    await db.doc(`aiQuota/${G}`).update({ 'used.support': FieldValue.delete() })
   })
 
   test('admin routes: admins only; list, disable, grant and delete users', async () => {
@@ -1158,10 +1177,11 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await bucket.file(`zonePhotos/${ids.zoneA}.jpg`).save(Buffer.from('z'))
     await bucket.file(`plantPhotos/${ids.basil}.jpg`).save(Buffer.from('p'))
 
-    for (const [who, id, zoneId] of [['alice', 'diagDelA'], ['bob', 'diagDelB'], ['bob', 'diagDelBinA', ids.zoneA]]) {
+    // diagDelAbyAdmin: one she made as an admin in bob's zone, which is bob's record
+    for (const [who, id, zoneId, byAdmin] of [['alice', 'diagDelA'], ['bob', 'diagDelB'], ['bob', 'diagDelBinA', ids.zoneA], ['alice', 'diagDelAbyAdmin', ids.zoneB, true]]) {
       const storagePath = `plantDiagnoses/${users[who].uid}/${id}.jpg`
       await bucket.file(storagePath).save(Buffer.from('d'))
-      await db.doc(`plantDiagnoses/${id}`).set({ userId: users[who].uid, plantId: 'p', storagePath, ...(zoneId && { zoneId }) })
+      await db.doc(`plantDiagnoses/${id}`).set({ userId: users[who].uid, plantId: 'p', storagePath, ...(zoneId && { zoneId }), ...(byAdmin && { byAdmin }) })
     }
     await db.doc(`aiQuota/${A}`).set({ day: '2026-01-01', used: { diagnosis: 1 } })
     const help = await api('/api/support', { token: users.alice.token, method: 'POST', body: { kind: 'problem', subject: 'Bye', message: 'Leaving' } })
@@ -1187,8 +1207,8 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     const [left] = await bucket.getFiles({ prefix: `zoneSnapshots/${ids.zoneA}/` })
     assert.equal(left.length, 0)
 
-    assert.equal((await db.collection('plantDiagnoses').where('userId', '==', A).get()).size, 0, 'diagnoses deleted')
-    assert.equal((await bucket.getFiles({ prefix: `plantDiagnoses/${A}/` }))[0].length, 0, 'diagnosis photos deleted')
+    assert.deepEqual((await db.collection('plantDiagnoses').where('userId', '==', A).get()).docs.map(d => d.id), ['diagDelAbyAdmin'], 'diagnoses deleted, but not one made as an admin')
+    assert.deepEqual((await bucket.getFiles({ prefix: `plantDiagnoses/${A}/` }))[0].map(f => f.name), [`plantDiagnoses/${A}/diagDelAbyAdmin.jpg`], 'photos too')
     assert.equal((await db.doc('plantDiagnoses/diagDelBinA').get()).exists, false, "bob's diagnosis in her zone went with it")
     assert.equal((await bucket.file(`plantDiagnoses/${users.bob.uid}/diagDelBinA.jpg`).exists())[0], false, '...photo too')
     assert.equal((await db.doc(`aiQuota/${A}`).get()).exists, false, 'her AI counts deleted')

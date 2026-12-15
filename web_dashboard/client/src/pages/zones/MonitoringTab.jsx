@@ -7,6 +7,7 @@ import Dialog from '../../components/ui/Dialog'
 import { uploadZoneSnapshot } from '../../lib/photoUpload'
 import { sensorsOf, notMeasuredText } from '../../lib/modules'
 import { useAuth } from '../../context/AuthContext'
+import { canManageZone } from '../../lib/admin'
 
 // Current value coloured against the plants' averaged preferred range
 // reported: the node has sent readings, so a missing value is a sensor that's fitted but not reading.
@@ -65,8 +66,8 @@ function dominantLight(plants) {
 }
 
 export default function MonitoringTab({ zone }) {
-  const { user } = useAuth()
-  const isOwner = zone.userId === user?.uid  // the board's settings belong to the zone owner
+  const { user, isAdmin } = useAuth()
+  const canManage = canManageZone(zone, user, isAdmin)  // the board's settings: the zone owner's, or an admin's
   const [device, setDevice] = useState(undefined) // undefined = loading
   const [camera, setCamera] = useState(null)
   const [plants, setPlants] = useState([])
@@ -167,7 +168,7 @@ export default function MonitoringTab({ zone }) {
               <Icon name="sensors_off" size={40} />
               <p className="text-body-lg text-on-surface">This zone isn't monitored</p>
               <p className="text-body-md">Its sensor node has no sensors ticked. Controls and schedules still work.</p>
-              {isOwner && <Link to={`/devices/${zone.deviceId}`} className="btn-text">Device settings</Link>}
+              {canManage && <Link to={`/devices/${zone.deviceId}`} className="btn-text">Device settings</Link>}
             </div>
           ) : (
             <table className="table">
@@ -188,7 +189,7 @@ export default function MonitoringTab({ zone }) {
           {rows.length > 0 && notMeasured && (
             <p className="flex items-center gap-2 text-body-sm text-on-surface-variant px-5 py-3 border-t border-outline-variant">
               <Icon name="info" size={18} />{notMeasured}
-              {isOwner && <> · <Link to={`/devices/${zone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
+              {canManage && <> · <Link to={`/devices/${zone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
             </p>
           )}
           {lastUpdated && <p className="text-body-sm text-on-surface-variant px-5 py-3 border-t border-outline-variant">Last updated {lastUpdated}</p>}

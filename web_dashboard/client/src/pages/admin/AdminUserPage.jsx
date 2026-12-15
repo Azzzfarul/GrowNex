@@ -41,7 +41,7 @@ export default function AdminUserPage() {
 
   const ACTIONS = {
     disable: { icon: 'block', title: 'Disable this login?', button: 'Disable', run: () => setUserDisabled(user, uid, true),
-      body: "They're signed out everywhere and can't sign in until you enable the login again. Their zones and boards keep running." },
+      body: "They can't sign in until you enable the login again, and the server refuses them at once. An app they already have open keeps reaching their own zones for up to an hour. Their zones and boards keep running." },
     enable: { icon: 'check_circle', title: 'Enable this login?', button: 'Enable', run: () => setUserDisabled(user, uid, false),
       body: 'They can sign in again.' },
     grant: { icon: 'admin_panel_settings', title: 'Make this user an admin?', button: 'Make admin', run: () => setUserAdmin(user, uid, true),

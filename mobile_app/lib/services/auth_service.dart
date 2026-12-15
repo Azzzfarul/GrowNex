@@ -179,7 +179,9 @@ class AuthService {
       await zoneRef.delete();
     }
     // Plant diagnoses: photo first, then the doc (same order as the server's DELETE /api/auth/me).
+    // Not those made as an admin in a customer's zone (byAdmin): they're that customer's records.
     for (final d in (await _firestore.collection('plantDiagnoses').where('userId', isEqualTo: uid).get()).docs) {
+      if (d.data()['byAdmin'] == true) continue;
       final path = d.data()['storagePath'];
       if (path is String) await _deleteFile(path);
       await d.reference.delete();

@@ -11,7 +11,7 @@ import {
 } from '../services/aiAnalytics.js'
 import { buildPlantProfileMessages, validatePlantProfile } from '../services/aiPlant.js'
 import { diagnosePlantImage, isJpeg, MAX_IMAGE_BYTES } from '../services/aiVision.js'
-import { canUseZone } from '../services/zoneMembers.js'
+import { canUseZone, isMember } from '../services/zoneMembers.js'
 import { sensorsOf, actuatorFitted } from '../services/modules.js'
 import { identifyPlant, isPlantPhoto } from '../services/plantId.js'
 import { reserveAi, aiUsage } from '../services/aiQuota.js'
@@ -308,6 +308,8 @@ router.post('/plant-diagnosis', verifyToken, async (req, res) => {
         userId: uid, plantId, zoneId: zoneSnap.id, storagePath,
         imageUrl: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(storagePath)}?alt=media&token=${token}`,
         model: meta.model, promptV: meta.promptV,
+        // Made by an admin in a customer's zone: the customer's record, kept if the admin's account is deleted
+        ...(!isMember(zoneSnap.data(), uid) && { byAdmin: true }),
         ...result,
       }
       await ref.create({ ...doc, createdAt: FieldValue.serverTimestamp() })  // create: never overwrite another doc
