@@ -488,3 +488,60 @@ test('every camera check records the visual and sensor status of that hour', () 
   assert.deepEqual(applyZoneCheck({ zone: {}, result: check('unclear', 0.2), meta }).statsHour,
     { visualStatus: 'unclear', visualConfidence: 0.2, sensorStatus: 'unknown' })
 })
+
+// ── Modular devices: parts a board doesn't have ─────────────────────────────
+
+test('sensorsOf / actuatorFitted: missing new switches mean fitted, light and fertilizer mean absent', async () => {
+  const { sensorsOf, actuatorFitted } = await import('../src/services/modules.js')
+  assert.deepEqual(sensorsOf({}), { moisture: true, climate: true, light: true })
+  assert.deepEqual(sensorsOf({ hasMoistureSensor: false, hasLightSensor: false }), { moisture: false, climate: true, light: false })
+  assert.equal(actuatorFitted({}, 'irrigation'), true)
+  assert.equal(actuatorFitted({ hasIrrigationModule: false }, 'irrigation'), false)
+  assert.equal(actuatorFitted({}, 'light'), false)
+  assert.equal(actuatorFitted({ hasFertilizerModule: true }, 'fertilizer'), true)
+})
+
+test('computeZoneStatus ignores sensors that are not fitted', () => {
+  const plants = [{ preferredTemperatureMin: 20, preferredTemperatureMax: 30, preferredMoistureMin: 40, preferredMoistureMax: 60 }]
+  const noProbe = { moisture: false, climate: true, light: true }
+  // no probe: a null moisture is neither "missing" nor judged, and dry soil can't be seen anyway
+  const r = computeZoneStatus({ temperature: 25, moisture: null }, plants, 'critical', noProbe)
+  assert.equal(r.status, 'healthy')
+  assert.equal(r.incomplete, false)
+  // fitted but not reading: still incomplete, keeps the worse status
+  assert.equal(computeZoneStatus({ temperature: 25, moisture: null }, plants, 'critical').status, 'critical')
+  // nothing that can be judged
+  const none = computeZoneStatus({}, plants, 'healthy', { moisture: false, climate: false, light: true })
+  assert.equal(none.status, 'unknown')
+  assert.match(none.alertSummary, /aren't judged/)
+})
+
+test('validatePlan / fallbackPlan: no pump means no watering times, no probe means schedule-only watering', () => {
+  const plants = [{ preferredMoistureMin: 40, preferredMoistureMax: 70, preferredLightCondition: 'medium' }]
+  const cacti = [{ preferredMoistureMin: 10, preferredMoistureMax: 30 }]
+  const base = { hasLight: false, hasFert: false, plants, zoneType: 'indoor' }
+  const ask = { plan: { autoWateringEnabled: true, wateringThreshold: 35, wateringSchedule: ['07:00'] } }
+
+  const noPump = validatePlan(ask, { ...base, hasWater: false }).plan
+  assert.deepEqual(noPump.wateringSchedule, [])
+  assert.equal(noPump.autoWateringEnabled, true)   // the threshold still reminds by hand
+
+  const noProbe = { moisture: false, climate: true, light: true }
+  assert.equal(validatePlan(ask, { ...base, sensors: noProbe }).plan.autoWateringEnabled, true)
+  assert.equal(validatePlan({ plan: { ...ask.plan, wateringSchedule: [] } }, { ...base, sensors: noProbe }).plan.autoWateringEnabled, false)
+  // drought-tolerant plants keep a schedule when no probe can see dry soil
+  assert.deepEqual(validatePlan({ plan: { wateringSchedule: ['SUN 07:00'] } }, { ...base, plants: cacti, sensors: noProbe }).plan.wateringSchedule, ['SUN 07:00'])
+  assert.deepEqual(validatePlan({ plan: { wateringSchedule: ['SUN 07:00'] } }, { ...base, plants: cacti }).plan.wateringSchedule, [])
+  // ...and never more than once a week, whatever the model asks for
+  const daily = ['07:00', '09:00', '11:00', '13:00', '15:00', '17:00', '19:00']
+  assert.deepEqual(validatePlan({ plan: { wateringSchedule: daily } }, { ...base, plants: cacti, sensors: noProbe }).plan.wateringSchedule, ['SUN 07:00'])
+  assert.deepEqual(validatePlan({ plan: { wateringSchedule: ['07:00', 'WED 06:30', 'SAT 06:30'] } }, { ...base, plants: cacti, sensors: noProbe }).plan.wateringSchedule, ['WED 06:30'])
+  const empty = validatePlan({ plan: { autoWateringEnabled: true, wateringSchedule: [] } }, { ...base, plants: cacti, sensors: noProbe }).plan
+  assert.deepEqual(empty.wateringSchedule, ['SUN 07:00'])
+  assert.equal(empty.autoWateringEnabled, true)
+
+  assert.deepEqual(fallbackPlan(plants, { hasLight: false, hasFert: false, hasWater: false }).wateringSchedule, [])
+  assert.deepEqual(fallbackPlan(cacti, { hasLight: false, hasFert: false, sensors: noProbe }).wateringSchedule, ['SUN 07:00'])
+  const nothing = fallbackPlan(plants, { hasLight: false, hasFert: false, hasWater: false, sensors: { moisture: false, climate: true, light: true } })
+  assert.equal(nothing.autoWateringEnabled, false)
+})

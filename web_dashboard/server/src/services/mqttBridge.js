@@ -5,6 +5,7 @@ import { notifyZone } from './notifications.js'
 import { runDailySummary } from './dailySummary.js'
 import { saveZoneSnapshot } from './cameraSnapshots.js'
 import { checkZoneSnapshot } from './zoneVisualCheck.js'
+import { sensorsOf, actuatorFitted } from './modules.js'
 
 const BROKER      = process.env.MQTT_BROKER_HOST || 'broker.hivemq.com'
 const DEVICE_SYNC_MS = 4 * 60 * 1000
@@ -30,10 +31,10 @@ export const keepsPreviousStatus = (incompleteSinceMs, nowMs) =>
   incompleteSinceMs == null || nowMs - incompleteSinceMs < INCOMPLETE_KEEP_MS
 
 // computeZoneStatus for a zone, with the time limit above applied and tracked.
-function zoneStatusFor(zoneId, sensorFields, prevStatus) {
+function zoneStatusFor(zoneId, sensorFields, prevStatus, fitted) {
   const now = Date.now()
   const since = incompleteSince.get(zoneId)
-  const r = computeZoneStatus(sensorFields, plantCache.get(zoneId), keepsPreviousStatus(since, now) ? prevStatus : undefined)
+  const r = computeZoneStatus(sensorFields, plantCache.get(zoneId), keepsPreviousStatus(since, now) ? prevStatus : undefined, fitted)
   if (!r.incomplete) incompleteSince.delete(zoneId)
   else if (since == null) incompleteSince.set(zoneId, now)
   return r
@@ -120,14 +121,20 @@ async function handleSensors(deviceId, payload) {
   const statsDayId = nowIso.slice(0, 10)
   const statsHour = nowIso.slice(11, 13)
 
+  // A sensor switched off on the device isn't fitted: whatever its pin reads (a floating LDR, say)
+  // is dropped, so it never reaches the charts, the zone's latest values or its status.
+  const fitted = sensorsOf(device)
   const sensorFields = {
-    temperature, humidity, lightLevel, moisture,
+    temperature: fitted.climate ? temperature ?? null : null,
+    humidity:    fitted.climate ? humidity ?? null : null,
+    lightLevel:  fitted.light ? lightLevel ?? null : null,
+    moisture:    fitted.moisture ? moisture : null,
   }
 
   // After a restart the cache is empty until this zone's first write: fall back to the stored status.
   const prevStatus = zoneStatusCache.get(assignedZoneId) ??
     (await db.collection('zones').doc(assignedZoneId).get()).data()?.status
-  const { status, alertSummary } = zoneStatusFor(assignedZoneId, sensorFields, prevStatus)
+  const { status, alertSummary } = zoneStatusFor(assignedZoneId, sensorFields, prevStatus, fitted)
 
   // History: one doc per UTC day, each hour's entry holding that hour's latest values, so 7 days of
   // charts cost 8 reads, not 168 (clients flatten it: zoneStats.js / ZoneService.getStats). The
@@ -135,7 +142,7 @@ async function handleSensors(deviceId, payload) {
   // (null moisture): leave them out so the hour keeps its last good ones and the charts get no
   // fake values. No raw per-reading docs: nothing read them.
   const stats = { ...sensorFields, timestamp: FieldValue.serverTimestamp() }
-  for (const k of ['temperature', 'humidity', 'moisture']) if (stats[k] == null) delete stats[k]
+  for (const k of ['temperature', 'humidity', 'lightLevel', 'moisture']) if (stats[k] == null) delete stats[k]
 
   // lastSync only backs "seen in the last 10 minutes" checks: refresh it at most every 4 minutes.
   const lastSyncMs = device.lastSync?.toMillis?.() ?? 0
@@ -146,10 +153,10 @@ async function handleSensors(deviceId, payload) {
       .collection('statsDaily').doc(statsDayId).set({ hours: { [statsHour]: stats } }, { merge: true }),
 
     db.collection('zones').doc(assignedZoneId).update({
-      latestMoisture:  moisture,
-      latestTemp:      temperature,
-      latestHumid:     humidity,
-      latestLight:     lightLevel,
+      latestMoisture:  sensorFields.moisture,
+      latestTemp:      sensorFields.temperature,
+      latestHumid:     sensorFields.humidity,
+      latestLight:     sensorFields.lightLevel,
       latestTimestamp: FieldValue.serverTimestamp(),
       ...(alertSummary != null ? { status, alertSummary } : { status }),
     }),
@@ -170,22 +177,39 @@ async function handleSensors(deviceId, payload) {
   const cfg = automationConfigsReady
     ? automationConfigs.get(assignedZoneId)
     : (await db.collection('automationConfig').doc(assignedZoneId).get()).data()
+  const dry = sensorFields.moisture
   if (cfg) {
     if (cfg.autoWateringEnabled &&
         cfg.wateringThreshold != null &&
-        moisture != null &&
-        moisture < cfg.wateringThreshold) {
+        dry != null &&
+        dry < cfg.wateringThreshold) {
       // Also kept on the device doc, so a server restart doesn't water the same dry soil again right away.
       const last = lastIrrTrigger.get(deviceId) ?? device.lastAutoWateringAt?.toMillis() ?? 0
-      if (Date.now() - last > COOLDOWN_MS) {
+      // A hand-watering reminder (no pump) repeats far less often than the pump runs.
+      const cooldown = actuatorFitted(device, 'irrigation') ? COOLDOWN_MS : REMINDER_COOLDOWN_MS
+      if (Date.now() - last > cooldown) {
         lastIrrTrigger.set(deviceId, Date.now())
         await db.collection('devices').doc(deviceId).update({ lastAutoWateringAt: Timestamp.now() })
+        // No pump fitted (hand-watered plants): the threshold reminds the zone's members instead.
+        if (!actuatorFitted(device, 'irrigation')) {
+          const z = (await db.collection('zones').doc(assignedZoneId).get()).data() ?? {}
+          await notifyZone(z, {
+            zoneId: assignedZoneId,
+            zoneName: z.zoneName ?? null,
+            type: 'threshold',
+            severity: 'warn',
+            title: `${z.zoneName ?? 'A zone'}: water by hand`,
+            message: `Soil moisture is ${Math.round(dry)}%, below the ${cfg.wateringThreshold}% threshold. This zone has no pump, so water it by hand.`,
+          })
+          console.log(`[MQTT bridge] hand-watering reminder → zone ${assignedZoneId} (moisture ${dry}%)`)
+          return
+        }
         // Like the cron jobs: the auto-off is scheduled even if the "on" reports an error — the
         // write may have committed anyway, and nothing else would ever switch the pump off.
         // Shares the scheduled runs' tracker, so neither run's auto-off cuts the other short.
         const waterDuration = (cfg.wateringDuration ?? 300) * 1000
         await runScheduled(assignedZoneId, 'irrigation', waterDuration)
-        console.log(`[MQTT bridge] threshold trigger → ${deviceId} (moisture ${moisture}% < ${cfg.wateringThreshold}%), auto-off in ${waterDuration / 1000}s`)
+        console.log(`[MQTT bridge] threshold trigger → ${deviceId} (moisture ${dry}% < ${cfg.wateringThreshold}%), auto-off in ${waterDuration / 1000}s`)
       }
     }
   }
@@ -400,7 +424,7 @@ function watchPlants() {
           humidity:    zone.latestHumid   ?? null,
           moisture:    zone.latestMoisture ?? null,
         }
-        const { status, alertSummary } = zoneStatusFor(zoneId, sensorFields, zoneStatusCache.get(zoneId) ?? zone.status)
+        const { status, alertSummary } = zoneStatusFor(zoneId, sensorFields, zoneStatusCache.get(zoneId) ?? zone.status, sensorsOf(zone))
         await db.collection('zones').doc(zoneId).update(
           alertSummary != null ? { status, alertSummary } : { status }
         )
@@ -415,8 +439,11 @@ function watchPlants() {
 
 // prevStatus: the zone's last computed status, used when a reading is incomplete (see below;
 // zoneStatusFor passes none once a run of incomplete readings outlasts INCOMPLETE_KEEP_MS).
+// fitted: sensorsOf(device or zone); a sensor that isn't fitted is neither judged nor reported missing.
 // → { status, alertSummary, incomplete }
-export function computeZoneStatus(sensorFields, plants, prevStatus) {
+export function computeZoneStatus(sensorFields, plants, prevStatus, fitted = sensorsOf({})) {
+  if (!fitted.climate && !fitted.moisture)
+    return { status: 'unknown', alertSummary: "No soil or temperature/humidity sensor fitted, so this zone's conditions aren't judged.", incomplete: false }
   if (!plants || plants.length === 0) return { status: 'unknown', alertSummary: null, incomplete: false }
 
   const avg = field => {
@@ -428,17 +455,17 @@ export function computeZoneStatus(sensorFields, plants, prevStatus) {
   const issues = []
   const missing = []  // metrics the plants have a range for but this reading lacks (e.g. a failed DHT11 read)
 
-  const check = (val, min, max, label, unit) => {
-    if (min == null || max == null) return
+  const check = (val, min, max, label, unit, isFitted) => {
+    if (!isFitted || min == null || max == null) return
     if (val == null) { missing.push(label.toLowerCase()); return }
     const v = Math.round(val * 10) / 10  // one decimal in the summary
     if (val < min) issues.push(`${label} too low (${v}${unit}, ideal ≥ ${min.toFixed(1)}${unit})`)
     else if (val > max) issues.push(`${label} too high (${v}${unit}, ideal ≤ ${max.toFixed(1)}${unit})`)
   }
 
-  check(temperature, avg('preferredTemperatureMin'), avg('preferredTemperatureMax'), 'Temperature', '°C')
-  check(humidity,    avg('preferredHumidityMin'),    avg('preferredHumidityMax'),    'Humidity',    '%')
-  check(moisture,    avg('preferredMoistureMin'),    avg('preferredMoistureMax'),    'Moisture',    '%')
+  check(temperature, avg('preferredTemperatureMin'), avg('preferredTemperatureMax'), 'Temperature', '°C', fitted.climate)
+  check(humidity,    avg('preferredHumidityMin'),    avg('preferredHumidityMax'),    'Humidity',    '%',  fitted.climate)
+  check(moisture,    avg('preferredMoistureMin'),    avg('preferredMoistureMax'),    'Moisture',    '%',  fitted.moisture)
 
   let result
   if (issues.length === 0)      result = { status: 'healthy',   alertSummary: 'All conditions are within preferred range.' }
@@ -562,6 +589,7 @@ function reconcileCommands() {
 const cronJobs       = new Map()   // Map<zoneId, CronTask[]>
 const lastIrrTrigger = new Map()   // Map<deviceId, timestamp>
 const COOLDOWN_MS    = 30 * 60 * 1000  // 30 minutes
+const REMINDER_COOLDOWN_MS = 6 * 60 * 60 * 1000  // "water by hand" reminders: every 6 hours at most
 const ACTUATOR_LABEL = { irrigation: 'Irrigation', fertilizer: 'Fertilizer', light: 'Grow light' }
 
 // triggerActuator: reads current device state, merges one field, publishes.
@@ -592,6 +620,13 @@ async function applyActuator(zoneId, actuator, state, onDevice = null) {
   if (!deviceSnap.exists) return z
 
   const deviceData = deviceSnap.data()
+
+  // Never run a part the board doesn't have (the apps hide its controls; an old config may still
+  // schedule it). Off is always sent.
+  if (state && !actuatorFitted(deviceData, actuator)) {
+    console.warn(`[MQTT bridge] not switching ${actuator} on: ${deviceId} has no ${actuator} module`)
+    return z
+  }
 
   // Only switch something on for a board whose own record points back at this zone. A zone can
   // outlive its link (board removed or deleted, zone being deleted, an assign half done), and a

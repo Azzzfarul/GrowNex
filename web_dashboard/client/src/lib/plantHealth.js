@@ -5,6 +5,8 @@
 // latest value to the range). Weighted mean: soil moisture ×2 (the zone's one probe, which
 // watering acts on), temperature/humidity ×1.
 
+import { sensorsOf } from './modules.js'
+
 export function compliancePercent(readings, field, min, max) {
   if (min == null || max == null) return null
   const valid = readings.filter(r => r[field] != null)
@@ -24,6 +26,7 @@ function metricNowScore(value, min, max) {
 // readings: hourly readings from zoneStats.js (fields temperature, humidity, moisture).
 // → { score: 0-100|null, metrics: { moisture|temperature|humidity: {...} }, worst }
 export function plantHealth(plant, zone, readings) {
+  const fitted = sensorsOf(zone)
   const defs = [
     { key: 'moisture', field: 'moisture', weight: 2, label: 'Soil moisture', unit: '%',
       latest: zone.latestMoisture ?? null,
@@ -39,6 +42,8 @@ export function plantHealth(plant, zone, readings) {
   const metrics = {}
   let wsum = 0, wtot = 0
   for (const d of defs) {
+    // A sensor the zone's node doesn't have: left out of the score, named in the summary.
+    if (!(d.key === 'moisture' ? fitted.moisture : fitted.climate)) { metrics[d.key] = { state: 'not-fitted', label: d.label }; continue }
     if (d.min == null || d.max == null) { metrics[d.key] = { state: 'no-range', label: d.label }; continue }
     const compliance = compliancePercent(readings, d.field, d.min, d.max)
     const now = metricNowScore(d.latest, d.min, d.max)
@@ -62,6 +67,12 @@ export function plantHealth(plant, zone, readings) {
 }
 
 export function plantHealthSummary(h) {
+  const off = Object.values(h.metrics).filter(m => m.state === 'not-fitted').map(m => m.label.toLowerCase())
+  const note = off.length ? ` Not measured: ${off.join(', ')}.` : ''
+  return plantHealthText(h) + note
+}
+
+function plantHealthText(h) {
   if (h.score == null) {
     return Object.values(h.metrics).some(m => m.state === 'no-data')
       ? 'Waiting for readings.'

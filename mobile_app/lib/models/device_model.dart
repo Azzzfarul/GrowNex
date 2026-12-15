@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../utils/modules.dart';
+
 class Device {
   final String id;
   final String userId;
@@ -7,8 +9,13 @@ class Device {
   final String deviceName;
   final String deviceType;
   final String status;
-  final bool hasLightingModule;
-  final bool hasFertilizerModule;
+  /// What's fitted: { hasIrrigationModule, hasFertilizerModule, hasLightingModule, hasMoistureSensor,
+  /// hasClimateSensor, hasLightSensor } (utils/modules.dart).
+  final Map<String, bool> modules;
+  bool get hasLightingModule => modules['hasLightingModule']!;
+  bool get hasFertilizerModule => modules['hasFertilizerModule']!;
+  bool get hasIrrigationModule => modules['hasIrrigationModule']!;
+  bool get hasMoistureSensor => modules['hasMoistureSensor']!;
   final bool irrigationActive;
   final bool fertilizerActive;
   final bool lightActive;
@@ -21,8 +28,7 @@ class Device {
     required this.deviceName,
     required this.deviceType,
     required this.status,
-    required this.hasLightingModule,
-    required this.hasFertilizerModule,
+    required this.modules,
     this.irrigationActive = false,
     this.fertilizerActive = false,
     this.lightActive = false,
@@ -59,8 +65,7 @@ class Device {
       deviceName: map['deviceName'] as String? ?? 'Device',
       deviceType: map['deviceType'] as String? ?? 'indoor',
       status: map['status'] as String? ?? 'offline',
-      hasLightingModule: map['hasLightingModule'] as bool? ?? false,
-      hasFertilizerModule: map['hasFertilizerModule'] as bool? ?? false,
+      modules: modulesOf(map),
       irrigationActive: map['irrigationActive'] as bool? ?? false,
       fertilizerActive: map['fertilizerActive'] as bool? ?? false,
       lightActive: map['lightActive'] as bool? ?? false,
@@ -75,8 +80,7 @@ class Device {
       'deviceName': deviceName,
       'deviceType': deviceType,
       'status': status,
-      'hasLightingModule': hasLightingModule,
-      'hasFertilizerModule': hasFertilizerModule,
+      ...modules,
       'irrigationActive': irrigationActive,
       'fertilizerActive': fertilizerActive,
       'lightActive': lightActive,

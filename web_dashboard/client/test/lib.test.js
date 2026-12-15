@@ -7,6 +7,7 @@ import { plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/p
 import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
+import { modulesOf, zoneModules, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const reading = (ms, temperature) => ({ timestamp: new Date(ms), temperature })
@@ -331,4 +332,35 @@ test('watering on chosen weekdays', () => {
   assert.deepEqual(upsertWatering(['07:00', '17:00'], '08:00', ['SAT', 'SUN'], 0).list, ['17:00', 'SAT 08:00', 'SUN 08:00'])
   assert.equal(wateringLabel('07:00'), 'Every day 07:00')
   assert.equal(wateringLabel('thu 7:00'), 'Thu 07:00')
+})
+
+// ── Modular devices ──────────────────────────────────────────────────────────
+
+test('module defaults: new switches fitted, light and fertilizer absent; zone copy and reset', () => {
+  const m = modulesOf({ hasMoistureSensor: false })
+  assert.equal(m.hasIrrigationModule, true)
+  assert.equal(m.hasLightingModule, false)
+  assert.equal(m.hasMoistureSensor, false)
+  const z = zoneModules({ hasIrrigationModule: false, hasLightingModule: true })
+  assert.deepEqual(z, { hasIrrigation: false, hasFertilizer: false, hasLight: true, hasMoistureSensor: true, hasClimateSensor: true, hasLightSensor: true })
+  // removing the node: no actuators, sensors back to their default
+  assert.deepEqual(zoneModules(null), { hasIrrigation: false, hasFertilizer: false, hasLight: false, hasMoistureSensor: true, hasClimateSensor: true, hasLightSensor: true })
+  assert.deepEqual(offForRemoved({ hasIrrigationModule: false, hasLightingModule: true, hasMoistureSensor: false }), { irrigationActive: false })
+})
+
+test('a zone without a sensor shows and scores nothing for it', () => {
+  const zone = { deviceId: 'D', hasMoistureSensor: false, hasLightSensor: false, latestTemp: 25, latestHumid: 60 }
+  assert.equal(notMeasuredText(zone), 'Not measured: light, soil moisture')
+  assert.equal(notMeasuredText({}), null)
+  const masked = maskReadings([{ temperature: 25, humidity: 60, lightLevel: 40, moisture: 10 }], zone)
+  assert.deepEqual(masked, [{ temperature: 25, humidity: 60, lightLevel: null, moisture: null }])
+
+  const plant = { preferredMoistureMin: 40, preferredMoistureMax: 60, preferredTemperatureMin: 20, preferredTemperatureMax: 30 }
+  const h = plantHealth(plant, zone, [{ timestamp: new Date(), temperature: 25, moisture: 10 }])
+  assert.equal(h.metrics.moisture.state, 'not-fitted')
+  assert.equal(h.score, 100)   // the dry soil reading isn't counted: no probe is fitted
+  assert.match(plantHealthSummary(h), /Not measured: soil moisture\.$/)
+
+  const none = buildOverviewSummary({ selectedZone: { deviceId: 'D', hasMoistureSensor: false, hasClimateSensor: false }, plants: [plant], results: {} })
+  assert.match(none.text, /aren't judged/)
 })

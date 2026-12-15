@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/device_model.dart';
+import '../../utils/modules.dart';
 
 /// Why [DeviceService.getDevice] / [DeviceService.claimDevice] refused. [message] is shown to the user as-is.
 class DeviceClaimException implements Exception {
@@ -85,24 +86,21 @@ class DeviceService {
   // and the *Active fields are actuator intents, so they must not be overwritten here.
   // Also refreshes the zone's copy of the module flags (copied there on assign), so a module
   // added after assignment shows up in the zone.
+  // A part just removed is also switched off, in case it was running.
   Future<void> updateDeviceInfo(
     String deviceId, {
     required String deviceName,
-    required bool hasLightingModule,
-    required bool hasFertilizerModule,
+    required Map<String, bool> modules,
     String? assignedZoneId,
     bool isCamera = false,
   }) async {
     await _firestore.collection('devices').doc(deviceId).update({
       'deviceName': deviceName,
-      'hasLightingModule': hasLightingModule,
-      'hasFertilizerModule': hasFertilizerModule,
+      if (!isCamera) ...modules,
+      if (!isCamera) ...offForRemoved(modules),
     });
     if (assignedZoneId != null && assignedZoneId.isNotEmpty && !isCamera) {
-      await _firestore.collection('zones').doc(assignedZoneId).update({
-        'hasLight': hasLightingModule,
-        'hasFertilizer': hasFertilizerModule,
-      });
+      await _firestore.collection('zones').doc(assignedZoneId).update(zoneModules(modules));
     }
   }
 
@@ -110,7 +108,7 @@ class DeviceService {
     if (assignedZoneId != null && assignedZoneId.isNotEmpty) {
       await _firestore.collection('zones').doc(assignedZoneId).update(isCamera
           ? {'cameraDeviceId': null}
-          : {'deviceId': null, 'hasFertilizer': false, 'hasLight': false});
+          : {'deviceId': null, ...zoneModules(null)});
     }
     await _firestore.collection('devices').doc(deviceId).delete();
   }
@@ -120,8 +118,7 @@ class DeviceService {
   Future<void> claimDevice(
     String deviceId,
     String userId, {
-    bool hasLightingModule = false,
-    bool hasFertilizerModule = false,
+    Map<String, bool>? modules,
   }) async {
     final ref = _firestore.collection('devices').doc(deviceId);
     try {
@@ -134,8 +131,7 @@ class DeviceService {
         }
         tx.update(ref, {
           'userId': userId,
-          'hasLightingModule': hasLightingModule,
-          'hasFertilizerModule': hasFertilizerModule,
+          ...?modules,
         });
       });
     } on FirebaseException catch (e) {

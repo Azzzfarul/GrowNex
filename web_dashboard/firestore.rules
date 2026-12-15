@@ -42,7 +42,8 @@ service cloud.firestore {
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['userId', 'memberIds', 'members'])
         && (resource.data.userId == uid()
           ? zoneDevicesOk(false)
-          : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['deviceId', 'cameraDeviceId', 'hasLight', 'hasFertilizer']));
+          : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['deviceId', 'cameraDeviceId', 'hasLight', 'hasFertilizer',
+              'hasIrrigation', 'hasMoistureSensor', 'hasClimateSensor', 'hasLightSensor']));
       allow delete: if signedIn() && resource.data.userId == uid();
 
       // statsDaily, aiCache, snapshots, plus legacy sensorReadings, stats, automationHistory
@@ -76,7 +77,8 @@ service cloud.firestore {
       allow update: if signedIn() && (
         // Claiming an unclaimed board: only the owner and the module flags may change.
         (resource.data.get('userId', '') == '' && request.resource.data.userId == uid()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'hasLightingModule', 'hasFertilizerModule']))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'hasLightingModule', 'hasFertilizerModule',
+            'hasIrrigationModule', 'hasMoistureSensor', 'hasClimateSensor', 'hasLightSensor']))
         // An own board stays the user's, and may only be assigned to the user's own zones: the bridge
         // writes its readings to, and waters on, devices.assignedZoneId.
         || (resource.data.get('userId', '') == uid() && request.resource.data.get('userId', '') == uid()

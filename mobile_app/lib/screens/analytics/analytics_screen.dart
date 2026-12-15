@@ -16,6 +16,7 @@ import '../../utils/plant_health.dart';
 import '../../theme.dart';
 import '../../widgets/ai_quota_note.dart';
 import '../../widgets/status_label.dart';
+import '../../utils/modules.dart';
 
 List<FlSpot> _toSpots(List<({String label, double? value})> entries) {
   final spots = <FlSpot>[];
@@ -109,7 +110,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         : _zones.where((z) => z.id == _selectedZoneId).toList();
 
     try {
-      final readingResults = await Future.wait(targets.map((z) => ZoneService().getStats(z.id, cutoff)));
+      final readingResults = await Future.wait(targets.map((z) => ZoneService().getStats(z.id, cutoff).then((r) => maskReadings(r, z.sensors))));
 
       final plantResults = await Future.wait(targets.map((z) => _db
           .collection('plants')
@@ -311,6 +312,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final zoneMatches  = _zones.where((z) => z.id == _selectedZoneId);
     final selectedZone = zoneMatches.isEmpty ? null : zoneMatches.first;
     final activeZones  = isAllZones ? _zones : zoneMatches.toList();
+    // A single zone shows only what its sensor node measures (All zones: everything).
+    final fitted       = selectedZone?.deviceId != null ? selectedZone!.sensors : allSensors;
+    final notMeasured  = notMeasuredText(fitted);
+    final monitored    = fitted.climate || fitted.light || fitted.moisture;
 
     // Live summary values
     num? liveAvg(num? Function(Zone) f) {
@@ -447,10 +452,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             mainAxisSpacing: 12,
             childAspectRatio: 1.7,
             children: [
-              _MetricCard(label: 'Temperature', value: liveTemp  != null ? '${liveTemp.toStringAsFixed(1)}°C'  : null),
-              _MetricCard(label: 'Humidity',    value: liveHumid != null ? '${liveHumid.toStringAsFixed(1)}%'  : null),
-              _MetricCard(label: 'Light',       value: liveLight != null ? '${liveLight.toStringAsFixed(0)}%' : null),
-              _MetricCard(label: 'Moisture',    value: liveMoisture != null ? '${liveMoisture.toStringAsFixed(1)}%' : null),
+              if (fitted.climate) _MetricCard(label: 'Temperature', value: liveTemp  != null ? '${liveTemp.toStringAsFixed(1)}°C'  : null),
+              if (fitted.climate) _MetricCard(label: 'Humidity',    value: liveHumid != null ? '${liveHumid.toStringAsFixed(1)}%'  : null),
+              if (fitted.light) _MetricCard(label: 'Light',       value: liveLight != null ? '${liveLight.toStringAsFixed(0)}%' : null),
+              if (fitted.moisture) _MetricCard(label: 'Moisture',    value: liveMoisture != null ? '${liveMoisture.toStringAsFixed(1)}%' : null),
             ],
           ),
           const SizedBox(height: 12),
@@ -535,7 +540,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()),
             )
           else ...[
-            _ChartCard(
+            if (notMeasured != null && monitored) ...[
+              Text("$notMeasured. Change it in the device's settings.",
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: 12),
+            ],
+            if (!monitored) ...[
+              _SectionCard(
+                title: "This zone isn't monitored",
+                child: Text("Its sensor node has no sensors switched on in the device's settings, so there are no trends to show.",
+                    style: TextStyle(color: cs.onSurfaceVariant)),
+              ),
+              const SizedBox(height: 20),
+            ],
+            if (fitted.climate) ...[_ChartCard(
               title: 'Temperature (°C)',
               caption: caption('temperature', (r) => r.temperature, '°C', tempP),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.temperature), series[1]),
@@ -546,19 +564,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               caption: caption('humidity', (r) => r.humidity, '%', humidP),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.humidity), series[2]),
             ),
-            const SizedBox(height: 12),
-            _ChartCard(
+            const SizedBox(height: 12)],
+            if (fitted.light) ...[_ChartCard(
               title: 'Light (%)',
               caption: caption('light', (r) => r.lightLevel, '%', (min: null, max: null)),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.lightLevel), series[3]),
             ),
-            const SizedBox(height: 12),
-            _ChartCard(
+            const SizedBox(height: 12)],
+            if (fitted.moisture) ...[_ChartCard(
               title: 'Soil Moisture (%)',
               caption: caption('moisture', (r) => r.moisture, '%', moistP),
               child: _buildSingleChart(groupByTime(_readings, _timeRange, (r) => r.moisture), series[0]),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 20)],
 
             // Zone-specific sections
             if (selectedZone != null) ...[
@@ -590,9 +608,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     Text('% of historical readings within the preferred range.',
                         style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 14),
-                    if (compTemp  != null) _ComplianceBar(label: 'Temperature',   value: compTemp),
-                    if (compHumid != null) _ComplianceBar(label: 'Humidity',       value: compHumid),
-                    if (compMoist != null) _ComplianceBar(label: 'Soil Moisture',  value: compMoist),
+                    if (compTemp  != null && fitted.climate) _ComplianceBar(label: 'Temperature',   value: compTemp),
+                    if (compHumid != null && fitted.climate) _ComplianceBar(label: 'Humidity',       value: compHumid),
+                    if (compMoist != null && fitted.moisture) _ComplianceBar(label: 'Soil Moisture',  value: compMoist),
                   ]),
                 ),
               ],

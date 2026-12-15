@@ -10,6 +10,8 @@ import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
 import { formatRelative } from '../hooks/useNotifications'
+import ModuleList from '../components/ModuleList'
+import { modulesOf } from '../lib/modules'
 
 function AddDeviceModal({ user, onClose }) {
   const [searchId,           setSearchId]           = useState('')
@@ -18,8 +20,7 @@ function AddDeviceModal({ user, onClose }) {
   const [searchError,        setSearchError]        = useState(null)
   const [claiming,           setClaiming]           = useState(false)
   const [claimError,         setClaimError]         = useState(null)
-  const [hasLightingModule,  setHasLightingModule]  = useState(false)
-  const [hasFertilizerModule,setHasFertilizerModule]= useState(false)
+  const [modules,            setModules]            = useState(modulesOf(null))
   const [nearbyDevices,      setNearbyDevices]      = useState(null) // null = still loading
   const [discoverError,      setDiscoverError]      = useState(null)
   const [showManual,         setShowManual]         = useState(false)
@@ -46,8 +47,7 @@ function AddDeviceModal({ user, onClose }) {
 
   function selectDevice(d) {
     setFoundDevice(d)
-    setHasLightingModule(!!d.hasLightingModule)
-    setHasFertilizerModule(!!d.hasFertilizerModule)
+    setModules(modulesOf(d))
     setSearchError(null)
     setClaimError(null)
   }
@@ -92,7 +92,7 @@ function AddDeviceModal({ user, onClose }) {
         if (!snap.exists()) throw new Error('This device no longer exists.')
         const owner = snap.data().userId
         if (owner && owner !== user.uid) throw new Error('This device was just claimed by another account.')
-        tx.update(ref, { userId: user.uid, hasLightingModule, hasFertilizerModule })
+        tx.update(ref, { userId: user.uid, ...modules })
       })
       onClose()
     } catch (err) {
@@ -199,17 +199,8 @@ function AddDeviceModal({ user, onClose }) {
           </div>
           {!isCamera && (
             <div className="border-t border-outline-variant pt-3 mt-3">
-              <p className="text-label-lg text-on-surface-variant mb-1">Installed modules</p>
-              {[
-                ['science', 'Fertilizer module', hasFertilizerModule, setHasFertilizerModule],
-                ['light_mode', 'Light module', hasLightingModule, setHasLightingModule],
-              ].map(([icon, label, checked, set]) => (
-                <label key={label} className="state-layer flex items-center gap-3 h-12 px-2 -mx-2 rounded-lg cursor-pointer">
-                  <Icon name={icon} size={20} className="text-on-surface-variant" />
-                  <span className="flex-1 text-body-lg text-on-surface">{label}</span>
-                  <input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} className="checkbox" />
-                </label>
-              ))}
+              <p className="text-title-sm text-on-surface">What's fitted to this board?</p>
+              <ModuleList values={modules} onChange={(k, v) => setModules((m) => ({ ...m, [k]: v }))} />
             </div>
           )}
         </div>

@@ -4,6 +4,8 @@ import {
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { fetchZoneStats } from '../lib/zoneStats'
+import { sensorsOf, maskReadings, notMeasuredText } from '../lib/modules'
+import { Link } from 'react-router-dom'
 import Icon from '../components/ui/Icon'
 import TextField from '../components/ui/TextField'
 import Loading from '../components/ui/Loading'
@@ -185,7 +187,7 @@ export default function AnalyticsPage() {
     const targets = selectedZoneId === 'all' ? zones : zones.filter(z => z.id === selectedZoneId)
 
     Promise.all([
-      Promise.all(targets.map(z => fetchZoneStats(z.id, cutoff))).then(arr => arr.flat()),
+      Promise.all(targets.map(z => fetchZoneStats(z.id, cutoff).then(r => maskReadings(r, z)))).then(arr => arr.flat()),
 
       Promise.all(
         targets.map(z =>
@@ -326,6 +328,11 @@ export default function AnalyticsPage() {
   const isAllZones   = selectedZoneId === 'all'
   const selectedZone = isAllZones ? null : zones.find(z => z.id === selectedZoneId)
   const activeZones  = isAllZones ? zones : zones.filter(z => z.id === selectedZoneId)
+  // A single zone shows only what its sensor node measures (All zones: everything).
+  const fitted       = sensorsOf(selectedZone)
+  const notMeasured  = selectedZone?.deviceId ? notMeasuredText(selectedZone) : null
+  const monitored    = fitted.climate || fitted.light || fitted.moisture
+  const isOwner      = selectedZone?.userId === user?.uid  // the board's settings belong to the zone owner
 
   // Summary card values from live latestXxx fields
   const avgTemp     = avg(activeZones.map(z => z.latestTemp).filter(v => v != null))
@@ -419,10 +426,10 @@ export default function AnalyticsPage() {
         <div className={`progress-linear -mt-3 ${loadingReadings ? '' : 'invisible'}`} role="progressbar" aria-label="Loading readings" />
 
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
-          <MetricCard icon="thermostat"          label="Avg temperature" value={avgTemp     != null ? `${avgTemp}°C` : null} />
-          <MetricCard icon="humidity_percentage" label="Avg humidity"    value={avgHumid    != null ? `${avgHumid}%` : null} />
-          <MetricCard icon="light_mode"          label="Avg light"       value={avgLight    != null ? `${avgLight}%` : null} />
-          <MetricCard icon="water_drop"          label="Avg moisture"    value={avgMoisture != null ? `${avgMoisture}%` : null} />
+          {fitted.climate  && <MetricCard icon="thermostat"          label="Avg temperature" value={avgTemp     != null ? `${avgTemp}°C` : null} />}
+          {fitted.climate  && <MetricCard icon="humidity_percentage" label="Avg humidity"    value={avgHumid    != null ? `${avgHumid}%` : null} />}
+          {fitted.light    && <MetricCard icon="light_mode"          label="Avg light"       value={avgLight    != null ? `${avgLight}%` : null} />}
+          {fitted.moisture && <MetricCard icon="water_drop"          label="Avg moisture"    value={avgMoisture != null ? `${avgMoisture}%` : null} />}
           <MetricCard
             icon="local_florist"
             label="Plants healthy"
@@ -493,14 +500,26 @@ export default function AnalyticsPage() {
           )}
         </div>
 
+        {notMeasured && monitored && (
+          <p className="flex items-center gap-2 text-body-md text-on-surface-variant">
+            <Icon name="info" size={20} />{notMeasured}
+            {isOwner && <> · <Link to={`/devices/${selectedZone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
+          </p>
+        )}
+
         {/* Trend charts */}
+        {!monitored ? (
+          <EmptyState icon="sensors_off" title="This zone isn't monitored"
+            body={`Its sensor node has no sensors ticked, so there are no trends to show.${isOwner ? ' Tick the fitted sensors in Device settings.' : ''}`}
+            action={isOwner && <Link to={`/devices/${selectedZone.deviceId}`} className="btn-tonal">Device settings</Link>} />
+        ) : (
         <div className={`grid grid-cols-1 gap-6 lg:grid-cols-2 transition-opacity ${loadingReadings ? 'opacity-50' : ''}`}>
           {[
-            { title: 'Temperature (°C)', key: 'temp',     color: 'var(--chart-2)', kind: 'temperature', field: 'temperature', unit: '°C', pref: tempPref },
-            { title: 'Humidity (%)',     key: 'humidity', color: 'var(--chart-3)', kind: 'humidity',    field: 'humidity',    unit: '%',  pref: humidPref },
-            { title: 'Light (%)',        key: 'light',    color: 'var(--chart-4)', kind: 'light',       field: 'lightLevel',  unit: '%',  pref: {} },
-            { title: 'Soil moisture (%)', key: 'moisture', color: 'var(--chart-1)', kind: 'moisture',   field: 'moisture',    unit: '%',  pref: moistPref },
-          ].map(({ title, key, color, kind, field, unit, pref }) => (
+            { title: 'Temperature (°C)', key: 'temp',     color: 'var(--chart-2)', kind: 'temperature', field: 'temperature', unit: '°C', pref: tempPref,  on: fitted.climate },
+            { title: 'Humidity (%)',     key: 'humidity', color: 'var(--chart-3)', kind: 'humidity',    field: 'humidity',    unit: '%',  pref: humidPref, on: fitted.climate },
+            { title: 'Light (%)',        key: 'light',    color: 'var(--chart-4)', kind: 'light',       field: 'lightLevel',  unit: '%',  pref: {},        on: fitted.light },
+            { title: 'Soil moisture (%)', key: 'moisture', color: 'var(--chart-1)', kind: 'moisture',   field: 'moisture',    unit: '%',  pref: moistPref, on: fitted.moisture },
+          ].filter(c => c.on).map(({ title, key, color, kind, field, unit, pref }) => (
             <ChartCard key={key} title={title} caption={<>
               <SummaryLine text={aiMap[kind] ?? graphRes[kind].text} isAi={aiMap[kind] != null} />
               {!noReadings && <p className="text-body-sm text-on-surface-variant mt-1">{formatMetricStats(metricStats(readings, field, pref), unit)}</p>}
@@ -509,6 +528,7 @@ export default function AnalyticsPage() {
             </ChartCard>
           ))}
         </div>
+        )}
 
         {/* Zone-specific sections */}
         {selectedZone && !loadingReadings && (compTemp != null || compMoist != null || compHumid != null || ranking.length > 0) && (
@@ -518,9 +538,9 @@ export default function AnalyticsPage() {
                 <h3 className="card-title">Time in range</h3>
                 <p className="text-body-sm text-on-surface-variant mb-5">Share of readings inside the plants' averaged preferred range.</p>
                 <div className="space-y-4">
-                  <ComplianceBar label="Temperature"   value={compTemp} />
-                  <ComplianceBar label="Humidity"      value={compHumid} />
-                  <ComplianceBar label="Soil moisture" value={compMoist} />
+                  {fitted.climate  && <ComplianceBar label="Temperature"   value={compTemp} />}
+                  {fitted.climate  && <ComplianceBar label="Humidity"      value={compHumid} />}
+                  {fitted.moisture && <ComplianceBar label="Soil moisture" value={compMoist} />}
                 </div>
               </section>
             )}

@@ -508,6 +508,43 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await db.doc(`automationConfig/${ids.zoneS}`).delete()
   })
 
+  test('a board without a pump or some sensors: readings dropped, no pump run, a hand-watering reminder', async () => {
+    const uid = users.alice.uid
+    await sensors('ESP32-MOD', { temperature: 20, humidity: 50, lightLevel: 0, soilMoisture: 50 })
+    await waitForLog(/ESP32-MOD has no assigned zone/)
+    const zoneRef = db.collection('zones').doc()
+    await zoneRef.set({ userId: uid, memberIds: [uid], zoneName: 'Orchids', zoneType: 'indoor', deviceId: 'ESP32-MOD',
+      createdAt: FieldValue.serverTimestamp() })
+    await db.doc('devices/ESP32-MOD').update({ userId: uid, assignedZoneId: zoneRef.id,
+      hasIrrigationModule: false, hasClimateSensor: false, hasLightSensor: false })
+    const orchid = await db.collection('plants').add({ zoneId: zoneRef.id, plantName: 'Orchid',
+      preferredMoistureMin: 40, preferredMoistureMax: 60, preferredTemperatureMin: 20, preferredTemperatureMax: 30 })
+    await waitForLog(new RegExp(`recomputed alertSummary for zone ${zoneRef.id}`))
+    await db.doc(`automationConfig/${zoneRef.id}`).set({ autoWateringEnabled: true, wateringThreshold: 35, wateringDuration: 1 })
+    await sleep(300)
+
+    const t0 = Date.now()
+    await sensors('ESP32-MOD', { temperature: 99, humidity: 5, lightLevel: 77, soilMoisture: 20 })
+    const zone = await waitFor(async () => {
+      const z = await docData(`zones/${zoneRef.id}`)
+      return z.latestTimestamp && z
+    }, 'zone latest values')
+    assert.equal(zone.latestTemp, null, 'no climate sensor fitted: its reading is dropped')
+    assert.equal(zone.latestLight, null)
+    assert.equal(zone.latestMoisture, 20)
+    assert.match(zone.alertSummary, /^Moisture too low/)  // the 99 °C isn't judged, nor reported missing
+    const stats = await statsNow(zoneRef.id)
+    assert.equal(stats.temperature, undefined)
+    assert.equal(stats.lightLevel, undefined)
+    assert.equal(stats.moisture, 20)
+
+    await waitFor(async () => (await notifs(uid, 'threshold')).some(n => /water by hand/.test(n.title)), 'hand-watering reminder')
+    await sleep(1000)
+    assert.equal(commandsFor('ESP32-MOD', t0).filter(c => c.state.irrigationState).length, 0, 'no pump to run')
+    // Out of the way of the later tests (the nightly summary counts Alice's zones).
+    await Promise.all([db.doc(`automationConfig/${zoneRef.id}`).delete(), orchid.delete(), zoneRef.delete(), db.doc('devices/ESP32-MOD').delete()])
+  })
+
   test('a board that loses its zone, or is deleted, switches everything off', async () => {
     // T2's grow light is still on from the schedule test; the app removes it from its zone
     assert.equal((await docData('devices/ESP32-T2')).lightActive, true)

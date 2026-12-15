@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../models/device_model.dart';
 import '../../services/firestore/device_service.dart';
+import '../../utils/modules.dart';
+import '../../widgets/module_switches.dart';
 
 class AddDeviceScreen extends StatefulWidget {
   const AddDeviceScreen({super.key});
@@ -20,8 +22,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   bool _claiming = false;
   String? _claimError;
   bool _showManual = false;
-  bool _hasLightingModule = false;
-  bool _hasFertilizerModule = false;
+  Map<String, bool> _modules = modulesOf(null);
 
   @override
   void initState() {
@@ -38,8 +39,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   void _selectDevice(Device device) {
     setState(() {
       _foundDevice = device;
-      _hasLightingModule = device.hasLightingModule;
-      _hasFertilizerModule = device.hasFertilizerModule;
+      _modules = device.modules;
       _searchError = null;
       _claimError = null;
     });
@@ -81,8 +81,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       final userId = FirebaseAuth.instance.currentUser?.uid ?? '';
       await DeviceService().claimDevice(
         device.id, userId,
-        hasLightingModule: _hasLightingModule,
-        hasFertilizerModule: _hasFertilizerModule,
+        modules: _modules,
       );
       if (mounted) Navigator.of(context).pop(true);
     } on DeviceClaimException catch (e) {
@@ -357,34 +356,8 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             const SizedBox(height: 12),
             const Divider(height: 1),
             const SizedBox(height: 10),
-            Text('Modules', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Icon(Icons.science_outlined, color: cs.primary, size: 18),
-                const SizedBox(width: 8),
-                Expanded(child: Text('Fertilizer module', style: tt.bodyMedium)),
-                Switch(
-                  value: _hasFertilizerModule,
-                  onChanged: (v) => setState(() => _hasFertilizerModule = v),
-                  activeTrackColor: cs.primary,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Icon(Icons.wb_sunny_outlined, color: cs.primary, size: 18),
-                const SizedBox(width: 8),
-                Expanded(child: Text('Light module', style: tt.bodyMedium)),
-                Switch(
-                  value: _hasLightingModule,
-                  onChanged: (v) => setState(() => _hasLightingModule = v),
-                  activeTrackColor: cs.primary,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ],
-            ),
+            Text("What's fitted to this board?", style: tt.labelLarge),
+            ModuleSwitches(values: _modules, onChanged: (k, v) => setState(() => _modules = {..._modules, k: v})),
           ],
         ],
       ),

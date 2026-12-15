@@ -9,6 +9,7 @@ import StatusLabel from '../../components/ui/StatusLabel'
 import { conditionTone } from '../../lib/plantDiagnosis'
 import { formatRelative } from '../../hooks/useNotifications'
 import MembersCard from './MembersCard'
+import { MODULES, zoneModules } from '../../lib/modules'
 
 function ModuleChip({ icon, label }) {
   return <span className="tag bg-secondary-container text-on-secondary-container"><Icon name={icon} />{label}</span>
@@ -142,8 +143,7 @@ export default function OverviewTab({ zone }) {
     try {
       await updateDoc(doc(db, 'zones', zone.id), {
         deviceId: dev.id,
-        hasFertilizer: dev.hasFertilizerModule ?? false,
-        hasLight: dev.hasLightingModule ?? false,
+        ...zoneModules(dev),
       })
       await setDoc(doc(db, 'devices', dev.id), {
         assignedZoneId: zone.id,
@@ -163,7 +163,7 @@ export default function OverviewTab({ zone }) {
     setDevError(null)
     try {
       await updateDoc(doc(db, 'devices', zone.deviceId), { assignedZoneId: null })
-      await updateDoc(doc(db, 'zones', zone.id), { deviceId: null, hasFertilizer: false, hasLight: false })
+      await updateDoc(doc(db, 'zones', zone.id), { deviceId: null, ...zoneModules(null) })
     } catch {
       setDevError('Failed to remove device. Please try again.')
     } finally {
@@ -279,12 +279,9 @@ export default function OverviewTab({ zone }) {
           {devError && <p className="banner banner-error mb-3"><Icon name="error" />{devError}</p>}
           {zone.deviceId ? (
             <LinkedDevice dev={device} icon="sensors" missing="Device not found." onRemove={isOwner && remove} busy={removing}>
-              {(zone.hasFertilizer || zone.hasLight) && (
-                <div className="flex gap-1.5 mt-2">
-                  {zone.hasFertilizer && <ModuleChip icon="compost" label="Fertilizer" />}
-                  {zone.hasLight && <ModuleChip icon="light_mode" label="Light" />}
-                </div>
-              )}
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {MODULES.filter((m) => zone[m.zoneKey] ?? m.fitted).map((m) => <ModuleChip key={m.key} icon={m.icon} label={m.short} />)}
+              </div>
             </LinkedDevice>
           ) : !isOwner ? (
             <p className="text-body-md text-on-surface-variant">No sensor node yet. The zone owner assigns one.</p>

@@ -54,6 +54,12 @@ PlantHealthResult plantHealth(Plant plant, Zone zone, List<SensorReading> readin
   final metrics = <String, MetricHealth>{};
   var wsum = 0.0, wtot = 0.0;
   for (final d in defs) {
+    // A sensor the zone's node doesn't have: left out of the score, named in the summary.
+    if (!(d.key == 'moisture' ? zone.sensors.moisture : zone.sensors.climate)) {
+      metrics[d.key] = (score: null, compliance: null, state: 'not-fitted',
+          latest: null, min: null, max: null, label: d.label, unit: d.unit);
+      continue;
+    }
     if (d.min == null || d.max == null) {
       metrics[d.key] = (score: null, compliance: null, state: 'no-range',
           latest: null, min: null, max: null, label: d.label, unit: d.unit);
@@ -83,6 +89,11 @@ PlantHealthResult plantHealth(Plant plant, Zone zone, List<SensorReading> readin
 }
 
 String plantHealthSummary(PlantHealthResult h) {
+  final off = h.metrics.values.where((m) => m.state == 'not-fitted').map((m) => m.label.toLowerCase());
+  return _plantHealthText(h) + (off.isEmpty ? '' : ' Not measured: ${off.join(', ')}.');
+}
+
+String _plantHealthText(PlantHealthResult h) {
   if (h.score == null) {
     return h.metrics.values.any((m) => m.state == 'no-data')
         ? 'Waiting for readings.'

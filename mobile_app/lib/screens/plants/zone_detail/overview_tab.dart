@@ -8,6 +8,7 @@ import '../../../models/plant_model.dart';
 import '../../../models/zone_model.dart';
 import '../../../services/firestore/device_service.dart';
 import '../../../services/firestore/plant_service.dart';
+import '../../../utils/modules.dart';
 import '../../../utils/plant_diagnosis.dart';
 import '../../../widgets/status_label.dart';
 import '../../../services/firestore/zone_service.dart';
@@ -105,8 +106,7 @@ class _OverviewTabState extends State<OverviewTab> {
       await ZoneService().updateZoneDevice(
         widget.zone.id,
         device.id,
-        hasFertilizer: device.hasFertilizerModule,
-        hasLight: device.hasLightingModule,
+        modules: device.modules,
       );
       await DeviceService().assignDeviceToZone(device.id, widget.zone.id, userId);
     } catch (e) {
@@ -434,18 +434,15 @@ class _OverviewTabState extends State<OverviewTab> {
                       ),
                     ],
                   ),
-                  if (widget.zone.hasFertilizer || widget.zone.hasLight) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        if (widget.zone.hasFertilizer)
-                          _ModuleChip(label: 'Fertilizer', icon: Icons.grass),
-                        if (widget.zone.hasLight)
-                          _ModuleChip(label: 'Light', icon: Icons.wb_sunny),
-                      ],
-                    ),
-                  ],
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final m in fittedModules.where((m) => widget.zone.fitted[m.zoneKey]!))
+                        _ModuleChip(label: m.short, icon: m.icon),
+                    ],
+                  ),
                 ],
               ),
             ),

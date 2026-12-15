@@ -9,6 +9,7 @@ import '../../../services/firestore/device_service.dart';
 import '../../../services/firestore/plant_service.dart';
 import '../../../services/photo_service.dart';
 import '../../../theme.dart';
+import '../../../utils/modules.dart';
 
 class MonitoringTab extends StatefulWidget {
   final Zone zone;
@@ -194,13 +195,8 @@ class _MonitoringTabState extends State<MonitoringTab> {
                     );
                   },
                 ),
-              _sensorValue(cs, 'Temperature', widget.zone.latestTemp    != null ? '${widget.zone.latestTemp}°C'    : '--', min: tempMin,  max: tempMax),
-              const SizedBox(height: 10),
-              _sensorValue(cs, 'Humidity',    widget.zone.latestHumid   != null ? '${widget.zone.latestHumid}%'   : '--', min: humidMin, max: humidMax),
-              const SizedBox(height: 10),
-              _sensorValue(cs, 'Light',       widget.zone.latestLight   != null ? '${widget.zone.latestLight}%' : '--'),
-              const SizedBox(height: 10),
-              _sensorValue(cs, 'Moisture',    widget.zone.latestMoisture != null ? '${widget.zone.latestMoisture}%' : '--', min: moistMin, max: moistMax),
+              ..._readingRows(cs, tt, tempMin: tempMin, tempMax: tempMax, humidMin: humidMin, humidMax: humidMax,
+                  moistMin: moistMin, moistMax: moistMax),
             ],
           ),
         );
@@ -450,6 +446,40 @@ class _MonitoringTabState extends State<MonitoringTab> {
     }
   }
 
+  // Only the sensors the zone's node has fitted (device settings); the rest are named in one note.
+  // A fitted sensor with no value once the node has reported shows "No reading" (probe fault).
+  List<Widget> _readingRows(ColorScheme cs, TextTheme tt,
+      {double? tempMin, double? tempMax, double? humidMin, double? humidMax, double? moistMin, double? moistMax}) {
+    final z = widget.zone;
+    final s = z.deviceId != null ? z.sensors : allSensors;
+    final none = z.latestTimestamp != null ? _noReading : '--';
+    final rows = [
+      if (s.climate) _sensorValue(cs, 'Temperature', z.latestTemp != null ? '${z.latestTemp}°C' : none, min: tempMin, max: tempMax),
+      if (s.climate) _sensorValue(cs, 'Humidity', z.latestHumid != null ? '${z.latestHumid}%' : none, min: humidMin, max: humidMax),
+      if (s.light) _sensorValue(cs, 'Light', z.latestLight != null ? '${z.latestLight}%' : none),
+      if (s.moisture) _sensorValue(cs, 'Moisture', z.latestMoisture != null ? '${z.latestMoisture}%' : none, min: moistMin, max: moistMax),
+    ];
+    final note = notMeasuredText(s);
+    if (rows.isEmpty) {
+      return [
+        Icon(Icons.sensors_off, color: cs.onSurfaceVariant),
+        const SizedBox(height: 6),
+        Text("This zone isn't monitored", style: tt.titleSmall),
+        Text("Its sensor node has no sensors switched on in the device's settings. Controls and schedules still work.",
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      ];
+    }
+    return [
+      for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: 10), rows[i]],
+      if (note != null) ...[
+        const SizedBox(height: 12),
+        Text("$note. Change it in the device's settings.", style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      ],
+    ];
+  }
+
+  static const _noReading = 'No reading';
+
   Widget _sensorValue(ColorScheme cs, String label, String value, {double? min, double? max}) {
     final app = AppColors.of(context);
     final numVal  = double.tryParse(value.replaceAll(RegExp(r'[^0-9.]'), ''));
@@ -457,7 +487,9 @@ class _MonitoringTabState extends State<MonitoringTab> {
     final inRange  = hasRange && numVal != null && numVal >= min && numVal <= max;
     final tooLow   = hasRange && numVal != null && numVal < min;
 
-    final Color valueColor = !hasRange || numVal == null
+    final Color valueColor = value == _noReading
+        ? app.warning
+        : !hasRange || numVal == null
         ? cs.onSurface
         : inRange  ? cs.primary
         : tooLow   ? app.warning

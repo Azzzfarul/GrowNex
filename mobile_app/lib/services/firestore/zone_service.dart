@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../models/sensor_reading_model.dart';
 import '../../models/zone_model.dart';
 import '../../utils/analytics.dart';
+import '../../utils/modules.dart';
 
 class ZoneService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -64,11 +65,11 @@ class ZoneService {
     return Zone.fromDocument(doc);
   }
 
-  Future<void> updateZoneDevice(String zoneId, String? deviceId, {bool hasFertilizer = false, bool hasLight = false}) async {
+  // modules: the node's fitted parts (Device.modules), copied onto the zone; null when removing it.
+  Future<void> updateZoneDevice(String zoneId, String? deviceId, {Map<String, bool>? modules}) async {
     await _firestore.collection('zones').doc(zoneId).update({
       'deviceId': deviceId,
-      'hasFertilizer': deviceId != null ? hasFertilizer : false,
-      'hasLight': deviceId != null ? hasLight : false,
+      ...zoneModules(deviceId != null ? modules : null),
     });
   }
 
