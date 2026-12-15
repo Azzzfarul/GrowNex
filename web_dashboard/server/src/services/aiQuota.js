@@ -3,6 +3,8 @@
 // Server-only: no security rule matches it, so a client can neither read nor reset it (users/{uid}
 // is the user's to edit); the apps read their counts through GET /api/ai/usage.
 // Only real model / Pl@ntNet calls count; answers from a cache are free.
+// The same doc also counts a customer's support posts (used.support, routes/support.js), which
+// aiUsage leaves out.
 
 export const AI_LIMITS = { summary: 40, plan: 20, profile: 30, identify: 20, diagnosis: 30 }
 

@@ -6,6 +6,7 @@ import '../../theme_notifier.dart';
 import '../auth/login_screen.dart';
 import '../notifications/notification_settings_screen.dart';
 import 'edit_profile_screen.dart';
+import '../help/help_screen.dart';
 import '../../services/ai_summary_service.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -164,6 +165,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             context,
             MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
           ),
+        ),
+
+        _ProfileListItem(
+          title: 'Help & support',
+          subtitle: 'Ask GrowNex to set things up, or report a problem',
+          icon: Icons.support_agent,
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpScreen())),
         ),
 
         _ProfileListItem(

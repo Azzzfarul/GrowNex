@@ -5,18 +5,19 @@ import Icon from '../../components/ui/Icon'
 import TextField from '../../components/ui/TextField'
 import Dialog from '../../components/ui/Dialog'
 import { addZoneMember, removeZoneMember } from '../../lib/zoneMembers'
+import { canManageZone } from '../../lib/admin'
 
-// Who can use this zone. The owner adds people by email and removes them; a member can leave.
+// Who can use this zone. The owner (or an admin) adds people by email and removes them; a member can leave.
 // Mobile: _MembersCard in screens/plants/zone_detail/overview_tab.dart.
 export default function MembersCard({ zone }) {
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(null)  // 'add' | uid being removed
   const [error, setError] = useState(null)
   const [confirmLeave, setConfirmLeave] = useState(false)
 
-  const isOwner = zone.userId === user.uid
+  const canManage = canManageZone(zone, user, isAdmin)
   const ids = zone.memberIds?.length ? zone.memberIds : [zone.userId]  // zones from before sharing
   const emailOf = (uid) => zone.members?.[uid] || (uid === user.uid ? user.email : 'Unknown user')
 
@@ -58,7 +59,7 @@ export default function MembersCard({ zone }) {
 
       <h3 className="card-title mb-1">Members</h3>
       <p className="text-body-sm text-on-surface-variant mb-4">
-        {isOwner
+        {canManage
           ? 'People you add can see this zone, edit its plants and automation, and switch its pumps and light.'
           : 'Shared with you by the owner.'}
       </p>
@@ -74,12 +75,12 @@ export default function MembersCard({ zone }) {
                 {uid === zone.userId ? 'Owner' : 'Member'}{uid === user.uid ? ' · You' : ''}
               </p>
             </div>
-            {isOwner && uid !== zone.userId && (
+            {canManage && uid !== zone.userId && uid !== user.uid && (
               <button onClick={() => remove(uid)} disabled={busy !== null} className="btn-text btn-sm text-error">
                 <Icon name="person_remove" />{busy === uid ? 'Removing…' : 'Remove'}
               </button>
             )}
-            {!isOwner && uid === user.uid && (
+            {uid === user.uid && uid !== zone.userId && (
               <button onClick={() => setConfirmLeave(true)} disabled={busy !== null} className="btn-text btn-sm text-error">
                 <Icon name="logout" />Leave
               </button>
@@ -88,7 +89,7 @@ export default function MembersCard({ zone }) {
         ))}
       </ul>
 
-      {isOwner && (
+      {canManage && (
         <div className="flex items-start gap-2 mt-4">
           <TextField label="Add by email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && add()} className="flex-1 min-w-0" />

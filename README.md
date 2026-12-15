@@ -123,6 +123,19 @@ node seed.js <FIREBASE_UID>          # add demo data
 node seed.js <FIREBASE_UID> --clean  # remove it
 ```
 
+**Make the first admin.** Admins (GrowNex staff) see every customer's zones, boards and help requests, and
+get an Admin section in the web dashboard. Deploy the security rules first (see [Notes](#notes)), then, for
+an account that already exists:
+
+```bash
+cd web_dashboard/server
+node make-admin.js you@example.com           # grant
+node make-admin.js you@example.com --revoke  # take it away again
+```
+
+They must sign out and back in before the Admin section appears. After that, admins can grant the role to
+others from Admin → Users.
+
 ### 1.4 Production build (optional)
 
 ```bash

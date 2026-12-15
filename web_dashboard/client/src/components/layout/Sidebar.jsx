@@ -1,12 +1,14 @@
 import { NavLink } from 'react-router-dom'
 import Icon from '../ui/Icon'
 import { useTheme } from '../../context/ThemeContext'
+import { useAuth } from '../../context/AuthContext'
 
 const nav = [
   { to: '/dashboard', label: 'Dashboard', icon: 'space_dashboard' },
   { to: '/plants',    label: 'Plants',    icon: 'potted_plant' },
   { to: '/analytics', label: 'Analytics', icon: 'monitoring' },
   { to: '/devices',   label: 'Devices',   icon: 'router' },
+  { to: '/help',      label: 'Help',      icon: 'support_agent' },
   { to: '/profile',   label: 'Profile',   icon: 'account_circle' },
 ]
 
@@ -14,6 +16,8 @@ const nav = [
 // No FAB: creating a zone isn't the main action of most pages; it lives on the Plants page.
 export default function Sidebar() {
   const { theme, setTheme } = useTheme()
+  const { isAdmin } = useAuth()
+  const items = isAdmin ? [...nav, { to: '/admin', label: 'Admin', icon: 'admin_panel_settings' }] : nav
   const dark = theme === 'dark'
   return (
     <aside className="w-20 lg:w-64 shrink-0 flex flex-col items-center lg:items-stretch py-4 lg:px-3">
@@ -23,7 +27,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 flex flex-col gap-3 lg:gap-1">
-        {nav.map(({ to, label, icon }) => (
+        {items.map(({ to, label, icon }) => (
           <NavLink key={to} to={to} className="nav-item">
             {({ isActive }) => (
               <>

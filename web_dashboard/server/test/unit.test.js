@@ -5,7 +5,8 @@ import { initializeApp } from 'firebase-admin/app'
 import { validatePlan, fallbackPlan, validateSummary, validateFix, cleanSchedule, buildPlanMessages } from '../src/services/aiAnalytics.js'
 import { validatePlantProfile } from '../src/services/aiPlant.js'
 import { parsePlantNetResults, isPlantPhoto } from '../src/services/plantId.js'
-import { memberIdsOf } from '../src/services/zoneMembers.js'
+import { memberIdsOf, isAdmin, canUseZone, canManageZone } from '../src/services/zoneMembers.js'
+import { parseNewRequest, parseMessage, parseUpdate } from '../src/services/support.js'
 
 // ── Pl@ntNet answers are outside data ────────────────────────────────────────
 
@@ -40,6 +41,51 @@ test('memberIdsOf: owner + members, or the owner alone for zones from before sha
   assert.deepEqual(memberIdsOf({ userId: 'a' }), ['a'])
   assert.deepEqual(memberIdsOf({ userId: 'a', memberIds: [] }), ['a'])
   assert.deepEqual(memberIdsOf(undefined), [])
+})
+
+test('isAdmin / canUseZone / canManageZone: members use, owners manage, admins do both', () => {
+  const zone = { userId: 'o', memberIds: ['o', 'm'] }
+  assert.equal(isAdmin({ uid: 'a', admin: true }), true)
+  assert.equal(isAdmin({ uid: 'a', admin: 'true' }), false)
+  assert.equal(isAdmin(undefined), false)
+  assert.equal(canUseZone(zone, { uid: 'm' }), true)
+  assert.equal(canUseZone(zone, { uid: 'x' }), false)
+  assert.equal(canUseZone(zone, { uid: 'x', admin: true }), true)
+  assert.equal(canManageZone(zone, { uid: 'm' }), false)
+  assert.equal(canManageZone(zone, { uid: 'o' }), true)
+  assert.equal(canManageZone({ userId: 'o' }, { uid: 'x', admin: true }), true)
+})
+
+test('parseNewRequest validates kind, trims, and refuses over-long text', () => {
+  assert.deepEqual(parseNewRequest({ kind: 'setup', subject: ' Help ', message: ' Set up my board ' }).value,
+    { kind: 'setup', zoneId: null, subject: 'Help', message: 'Set up my board', phone: null })
+  assert.deepEqual(parseNewRequest({ kind: 'problem', subject: 'a', message: 'b', zoneId: 'z1', phone: ' 012 ' }).value,
+    { kind: 'problem', zoneId: 'z1', subject: 'a', message: 'b', phone: '012' })
+  for (const bad of [
+    undefined,
+    { kind: 'other', subject: 'a', message: 'b' },
+    { kind: 'problem', subject: ' ', message: 'b' },
+    { kind: 'problem', subject: 'a', message: '   ' },
+    { kind: 'problem', subject: 'a'.repeat(121), message: 'b' },
+    { kind: 'problem', subject: 'a', message: 'b'.repeat(2001) },
+    { kind: 'problem', subject: 'a', message: 'b', phone: '1'.repeat(31) },
+    { kind: 'problem', subject: 'a', message: 'b', zoneId: 42 },
+  ]) assert.ok(parseNewRequest(bad).error, JSON.stringify(bad))
+})
+
+test('parseMessage trims and refuses empty or over-long text', () => {
+  assert.equal(parseMessage({ text: ' hi ' }).value, 'hi')
+  assert.ok(parseMessage({ text: '  ' }).error)
+  assert.ok(parseMessage({ text: 'x'.repeat(2001) }).error)
+  assert.ok(parseMessage({}).error)
+})
+
+test('parseUpdate accepts known statuses and a boolean assign only', () => {
+  assert.deepEqual(parseUpdate({ status: 'in_progress' }).value, { status: 'in_progress' })
+  assert.deepEqual(parseUpdate({ assign: false }).value, { assign: false })
+  assert.ok(parseUpdate({ status: 'closed' }).error)
+  assert.ok(parseUpdate({ assign: 'yes' }).error)
+  assert.ok(parseUpdate({}).error)
 })
 
 // mqttBridge.js calls getFirestore()/getStorage() at import time; nothing connects until used.

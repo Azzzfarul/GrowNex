@@ -3,6 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_app/models/plant_model.dart';
 import 'package:mobile_app/models/sensor_reading_model.dart';
+import 'package:mobile_app/models/support_request.dart';
 import 'package:mobile_app/models/zone_model.dart';
 import 'package:mobile_app/utils/analytics.dart';
 import 'package:mobile_app/utils/automation_fix.dart';
@@ -10,6 +11,7 @@ import 'package:mobile_app/utils/modules.dart';
 import 'package:mobile_app/utils/plant_diagnosis.dart';
 import 'package:mobile_app/utils/plant_health.dart';
 import 'package:mobile_app/utils/schedules.dart';
+import 'package:mobile_app/utils/support.dart';
 import 'package:mobile_app/utils/zone_fit.dart';
 
 SensorReading reading(DateTime t, {num? temperature, num? moisture}) => SensorReading(
@@ -453,5 +455,22 @@ void moreTests() {
     const nil = (level: 'none', text: '');
     expect(buildOverviewSummary(selectedZone: none, plants: [p], temperature: nil, humidity: nil, moisture: nil).text,
         contains("aren't judged"));
+  });
+
+  group('support', () {
+    SupportRequest req(String status, String from) =>
+        SupportRequest.fromMap('r', {'status': status, 'lastMessageFrom': from, 'kind': 'problem'});
+    test('awaitingReply: the other side wrote last and it is not resolved', () {
+      expect(awaitingReply(req('open', 'customer'), viewerIsAdmin: true), isTrue);
+      expect(awaitingReply(req('open', 'customer'), viewerIsAdmin: false), isFalse);
+      expect(awaitingReply(req('in_progress', 'admin'), viewerIsAdmin: false), isTrue);
+      expect(awaitingReply(req('resolved', 'admin'), viewerIsAdmin: false), isFalse);
+    });
+    test('fromMap tolerates missing fields', () {
+      final r = SupportRequest.fromMap('r', {});
+      expect(r.status, 'open');
+      expect(r.zoneId, isNull);
+      expect(r.subject, '');
+    });
   });
 }

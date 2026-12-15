@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import '../../models/notification_model.dart';
 import '../../theme.dart';
 import '../../services/firestore/notification_service.dart';
+import '../help/support_thread_screen.dart';
 import '../plants/zone_detail/zone_detail_screen.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
-  static String _relative(DateTime? d) {
+  static String relative(DateTime? d) {
     if (d == null) return '';
     final s = DateTime.now().difference(d).inSeconds;
     if (s < 60) return 'just now';
@@ -30,6 +31,8 @@ class NotificationsScreen extends StatelessWidget {
             : (Icons.water_drop_outlined, cs.tertiaryContainer, cs.onTertiaryContainer);
       case 'daily':
         return (Icons.nightlight_outlined, cs.secondaryContainer, cs.onSecondaryContainer);
+      case 'support':
+        return (Icons.support_agent, cs.secondaryContainer, cs.onSecondaryContainer);
       default:
         return n.severity == 'critical'
             ? (Icons.error_outline, cs.errorContainer, cs.onErrorContainer)
@@ -83,14 +86,17 @@ class NotificationsScreen extends StatelessWidget {
                   children: [
                     Text(n.message),
                     const SizedBox(height: 2),
-                    Text(_relative(n.createdAt),
+                    Text(relative(n.createdAt),
                         style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                   ],
                 ),
                 isThreeLine: true,
                 onTap: () {
                   svc.markRead(n.id);
-                  if (n.zoneId != null) {
+                  if (n.requestId != null) {
+                    Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => SupportThreadScreen(requestId: n.requestId!)));
+                  } else if (n.zoneId != null) {
                     Navigator.push(context,
                         MaterialPageRoute(builder: (_) => ZoneDetailScreen(zoneId: n.zoneId!)));
                   }

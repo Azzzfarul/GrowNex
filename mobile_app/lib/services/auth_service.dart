@@ -179,10 +179,17 @@ class AuthService {
       await zoneRef.delete();
     }
     // Plant diagnoses: photo first, then the doc (same order as the server's DELETE /api/auth/me).
+    // Not those made as an admin in a customer's zone (byAdmin): they're that customer's records.
     for (final d in (await _firestore.collection('plantDiagnoses').where('userId', isEqualTo: uid).get()).docs) {
+      if (d.data()['byAdmin'] == true) continue;
       final path = d.data()['storagePath'];
       if (path is String) await _deleteFile(path);
       await d.reference.delete();
+    }
+    // Help requests: messages first, then the request (the server's deleteAccount does the same).
+    for (final r in (await _firestore.collection('supportRequests').where('userId', isEqualTo: uid).get()).docs) {
+      await _deleteAll(r.reference.collection('messages'));
+      await r.reference.delete();
     }
     try {
       await _deleteAll(_firestore.collection('notifications').where('userId', isEqualTo: uid));

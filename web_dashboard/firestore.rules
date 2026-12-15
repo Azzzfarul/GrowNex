@@ -1,50 +1,80 @@
 // Firestore security rules for project grownex-iot. Deploy from web_dashboard/:
 //   npx firebase-tools deploy --only firestore:rules --project grownex-iot
 // Both apps read and write Firestore directly, so these rules are the only thing keeping one
-// user out of another user's data. The server (firebase-admin) bypasses them.
+// user out of another user's data. The server (firebase-admin) bypasses them. Admins (custom claim
+// admin: true, granted only by the server: make-admin.js and /api/admin) reach every zone and board.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
     function doc(path) { return get(/databases/$(database)/documents/$(path)); }
-    function ownsZone(zoneId) { return doc(/zones/$(zoneId)).data.userId == uid(); }
-    // Owner, or a member the owner added (zones.memberIds, written only by the server). Zones from
-    // before sharing have no memberIds, so the owner check comes first.
-    function canUse(zone) { return zone.userId == uid() || uid() in zone.get('memberIds', []); }
-    function memberOf(zoneId) { return canUse(doc(/zones/$(zoneId)).data); }
-    function ownsDevice(deviceId) { return doc(/devices/$(deviceId)).data.get('userId', '') == uid(); }
+    // get() with a default: a token without the claim is a plain user, not an error.
+    // The claim alone isn't enough: a revoked token keeps it for up to an hour and the rules can't see
+    // revocation, so the server-only users/{uid} mirror is checked too (setAdmin clears it). Only
+    // tokens that carry the claim pay for that read. A disabled admin is refused the same way.
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true
+        && isActiveAdmin(get(/databases/$(database)/documents/users/$(uid())).data);
+    }
+    function isActiveAdmin(profile) { return profile.get('admin', false) == true && profile.get('disabled', false) != true; }
+    // Owner, or a member the owner added (zones.memberIds, written only by the server), or an admin.
+    // Zones from before sharing have no memberIds, so the owner check comes first.
+    function canUse(zone) { return isAdmin() || zone.userId == uid() || uid() in zone.get('memberIds', []); }
+    function memberOf(zoneId) { return isAdmin() || canUse(doc(/zones/$(zoneId)).data); }
+    function ownedBy(deviceId, owner) { return doc(/devices/$(deviceId)).data.get('userId', '') == owner; }
     function changed(field) { return field in request.resource.data.diff(resource.data).affectedKeys(); }
 
-    // A zone may only point at the user's own boards: the bridge runs a zone's schedules on
-    // zones.deviceId, so pointing at someone else's board would switch their pump.
-    function zoneDevicesOk(isCreate) {
+    // A zone may only point at its owner's boards: the bridge runs a zone's schedules on
+    // zones.deviceId, so pointing at someone else's board would switch their pump. (For a user
+    // that's their own boards; for an admin setting up a customer's zone, the customer's.)
+    function zoneDevicesOk(isCreate, owner) {
       let d = request.resource.data;
-      return (d.get('deviceId', null) == null || (!isCreate && !changed('deviceId')) || ownsDevice(d.deviceId))
-        && (d.get('cameraDeviceId', null) == null || (!isCreate && !changed('cameraDeviceId')) || ownsDevice(d.cameraDeviceId));
+      return (d.get('deviceId', null) == null || (!isCreate && !changed('deviceId')) || ownedBy(d.deviceId, owner))
+        && (d.get('cameraDeviceId', null) == null || (!isCreate && !changed('cameraDeviceId')) || ownedBy(d.cameraDeviceId, owner));
     }
 
-    // Profile: username, notification preferences, phone push tokens.
+    // An admin setting up a customer's board: give an unclaimed board to a customer, assign it to one
+    // of that customer's zones, rename it, set its modules, switch it. A claimed board never changes hands.
+    function adminDeviceUpdateOk() {
+      let before = resource.data.get('userId', '');
+      let after = request.resource.data.get('userId', '');
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'assignedZoneId', 'deviceName',
+          'hasLightingModule', 'hasFertilizerModule', 'hasIrrigationModule', 'hasMoistureSensor', 'hasClimateSensor',
+          'hasLightSensor', 'irrigationActive', 'fertilizerActive', 'lightActive'])
+        && (before == after || before == '')
+        && (!changed('assignedZoneId') || request.resource.data.get('assignedZoneId', null) == null
+          || doc(/zones/$(request.resource.data.assignedZoneId)).data.userId == after);
+    }
+
+    // Profile: username, notification preferences, phone push tokens. users.admin mirrors the admin
+    // claim and only the server writes it. Admins read any profile (the customer's email in banners).
     match /users/{userId} {
-      allow read, write: if signedIn() && uid() == userId;
+      allow read, delete: if signedIn() && uid() == userId;
+      allow get: if isAdmin();
+      // admin and disabled are written only by the server (adminRole.js, routes/admin.js)
+      allow create: if signedIn() && uid() == userId && !('admin' in request.resource.data) && !('disabled' in request.resource.data);
+      allow update: if signedIn() && uid() == userId && !changed('admin') && !changed('disabled');
     }
 
     match /zones/{zoneId} {
       // resource == null: a listener on a zone that was just deleted gets "missing", not an error.
       allow read: if signedIn() && (resource == null || canUse(resource.data));
       // A new zone's members are its owner alone (or absent, from app versions before sharing).
-      allow create: if signedIn() && request.resource.data.userId == uid() && zoneDevicesOk(true)
-        && request.resource.data.get('memberIds', [uid()]) == [uid()]
-        && request.resource.data.get('members', {}).keys().hasOnly([uid()]);
+      // Admins create zones for a customer: owned by that customer, with the customer as only member.
+      allow create: if signedIn() && (request.resource.data.userId == uid() || isAdmin())
+        && zoneDevicesOk(true, request.resource.data.userId)
+        && request.resource.data.get('memberIds', [request.resource.data.userId]) == [request.resource.data.userId]
+        && request.resource.data.get('members', {}).keys().hasOnly([request.resource.data.userId]);
       // Owner and members edit the zone; nobody changes its owner or members here (the server's
-      // member routes do), and only the owner changes its boards, which belong to the owner.
+      // member routes do), and only the owner (or an admin) changes its boards, which belong to the owner.
       allow update: if signedIn() && canUse(resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['userId', 'memberIds', 'members'])
-        && (resource.data.userId == uid()
-          ? zoneDevicesOk(false)
+        && (resource.data.userId == uid() || isAdmin()
+          ? zoneDevicesOk(false, resource.data.userId)
           : !request.resource.data.diff(resource.data).affectedKeys().hasAny(['deviceId', 'cameraDeviceId', 'hasLight', 'hasFertilizer',
               'hasIrrigation', 'hasMoistureSensor', 'hasClimateSensor', 'hasLightSensor']));
-      allow delete: if signedIn() && resource.data.userId == uid();
+      allow delete: if signedIn() && (resource.data.userId == uid() || isAdmin());
 
       // statsDaily, aiCache, snapshots, plus legacy sensorReadings, stats, automationHistory
       // (the server writes most of them).
@@ -69,11 +99,11 @@ service cloud.firestore {
       // Own boards, unclaimed ones (the Add device list), and a missing one (so a lookup by ID can
       // say "not found"). Another user's board is refused, which the apps show as "already registered".
       // Members of the zone a board is assigned to may read it too (its live state and controls).
-      allow get: if signedIn() && (resource == null || resource.data.get('userId', '') in ['', uid()]
+      allow get: if signedIn() && (resource == null || isAdmin() || resource.data.get('userId', '') in ['', uid()]
         || (resource.data.get('assignedZoneId', null) != null && memberOf(resource.data.assignedZoneId)));
       // A list must filter on userId == '' or the user's uid: with get()'s default, an unfiltered
-      // query passed too and returned every user's boards.
-      allow list: if signedIn() && resource.data.userId in ['', uid()];
+      // query passed too and returned every user's boards. Admins list them all (the console).
+      allow list: if signedIn() && (isAdmin() || resource.data.userId in ['', uid()]);
       allow update: if signedIn() && (
         // Claiming an unclaimed board: only the owner and the module flags may change.
         (resource.data.get('userId', '') == '' && request.resource.data.userId == uid()
@@ -83,12 +113,13 @@ service cloud.firestore {
         // writes its readings to, and waters on, devices.assignedZoneId.
         || (resource.data.get('userId', '') == uid() && request.resource.data.get('userId', '') == uid()
           && (!changed('assignedZoneId') || request.resource.data.get('assignedZoneId', null) == null
-              || ownsZone(request.resource.data.assignedZoneId)))
+              || doc(/zones/$(request.resource.data.assignedZoneId)).data.userId == uid()))
         // A member of the board's zone may switch its pumps and light, and nothing else.
         || (resource.data.get('assignedZoneId', null) != null && memberOf(resource.data.assignedZoneId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['irrigationActive', 'fertilizerActive', 'lightActive']))
+        || (isAdmin() && adminDeviceUpdateOk())
       );
-      allow delete: if signedIn() && resource.data.get('userId', '') == uid();
+      allow delete: if signedIn() && (isAdmin() || resource.data.get('userId', '') == uid());
     }
 
     // Written by the server's notify(); users read their own, mark them read, and delete them
@@ -107,6 +138,17 @@ service cloud.firestore {
       allow read, delete: if signedIn() && (resource.data.userId == uid() || memberOf(resource.data.zoneId));
     }
 
-    // Everything else (aiPlantProfiles, ...) is server-only.
+    // Help requests, written only by the server (routes/support.js). The customer and admins read
+    // them; the customer may delete their own (the mobile account-deletion fallback).
+    match /supportRequests/{requestId} {
+      allow read: if signedIn() && (isAdmin() || resource.data.userId == uid());
+      allow delete: if signedIn() && resource.data.userId == uid();
+      match /messages/{messageId} {
+        allow read: if signedIn() && (isAdmin() || doc(/supportRequests/$(requestId)).data.userId == uid());
+        allow delete: if signedIn() && doc(/supportRequests/$(requestId)).data.userId == uid();
+      }
+    }
+
+    // Everything else (aiPlantProfiles, aiQuota, ...) is server-only.
   }
 }

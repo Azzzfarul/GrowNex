@@ -17,9 +17,14 @@ const API = import.meta.env.VITE_API_URL || ''
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [isAdmin, setIsAdmin] = useState(false)
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      // The admin claim (granted by the server) is read once per sign-in: a role change takes
+      // effect at the next one. The rules and server check it themselves either way.
+      const claims = currentUser ? (await currentUser.getIdTokenResult().catch(() => null))?.claims : null
+      setIsAdmin(claims?.admin === true)
       setUser(currentUser)
       setLoading(false)
     })
@@ -59,7 +64,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, resetPassword, deleteAccount }}>
+    <AuthContext.Provider value={{ user, isAdmin, loading, login, register, logout, resetPassword, deleteAccount }}>
       {!loading && children}
     </AuthContext.Provider>
   )

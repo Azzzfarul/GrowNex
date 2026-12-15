@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   collection, query, where, onSnapshot, getDocs, doc, getDoc, setDoc,
 } from 'firebase/firestore'
@@ -14,6 +15,7 @@ import PageHeader from '../components/layout/PageHeader'
 import Dialog from '../components/ui/Dialog'
 import AiQuotaNote from '../components/AiQuotaNote'
 import { useAuth } from '../context/AuthContext'
+import { withZone, canManageZone } from '../lib/admin'
 import { fetchAiSummary, aiFallbackMessage } from '../lib/aiSummary'
 import { fixRows, fixUpdate, settingsChanged } from '../lib/automationFix'
 import { compliancePercent, plantHealth, plantHealthSummary } from '../lib/plantHealth'
@@ -135,8 +137,9 @@ const isAiResult = (r) => (r?.source === 'ai' || r?.source === 'cache') && !!r.s
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
-  const { user } = useAuth()
-  const [zones,           setZones]           = useState([])
+  const { user, isAdmin } = useAuth()
+  const [ownZones,        setZones]           = useState([])
+  const [extraZone,       setExtraZone]       = useState(null)  // a customer's zone an admin opened by link
   const [selectedZoneId,  setSelectedZoneId]  = useState('all')
   const [timeRange,       setTimeRange]       = useState('7days')
   const [readings,        setReadings]        = useState([])
@@ -169,9 +172,28 @@ export default function AnalyticsPage() {
     )
   }, [user])
 
+  // ?zone=<id> (the zone page's banner, the admin console) selects that zone. An admin's link to a
+  // customer's zone, which isn't in their own list, loads it on its own (once, not live).
+  const [searchParams] = useSearchParams()
+  const linkedZoneId = searchParams.get('zone')
+  useEffect(() => {
+    if (!linkedZoneId || !isAdmin || loadingZones || extraZone?.id === linkedZoneId) return
+    if (ownZones.some(z => z.id === linkedZoneId)) return
+    getDoc(doc(db, 'zones', linkedZoneId))
+      .then(snap => snap.exists() && setExtraZone({ id: snap.id, ...snap.data() }))
+      .catch(err => console.error('Linked zone failed:', err))
+  }, [linkedZoneId, isAdmin, loadingZones, ownZones, extraZone])
+  const zones = withZone(ownZones, extraZone)
+
   // Fetch readings + plants when zone selection or time range changes. Keyed on zone IDs, not
   // `zones`: the bridge rewrites every zone doc each minute, which would refetch (and re-call AI).
   const zoneIdsKey = zones.map(z => z.id).join(',')
+  const linkApplied = useRef(false)
+  useEffect(() => {
+    if (linkApplied.current || !linkedZoneId || !zones.some(z => z.id === linkedZoneId)) return
+    linkApplied.current = true
+    setSelectedZoneId(linkedZoneId)
+  }, [linkedZoneId, zoneIdsKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!zones.length) return
     let cancelled = false
@@ -214,7 +236,7 @@ export default function AnalyticsPage() {
   function aiPayload() {
     if (!loadedFor || loadedFor.zoneId === 'all') return null
     if (loadedFor.zoneId !== selectedZoneId || loadedFor.timeRange !== timeRange) return null
-    const { zoneId, timeRange } = loadedFor
+    const { zoneId } = loadedFor  // its timeRange equals the selected one (checked above)
     const zone = zones.find(z => z.id === zoneId)
     if (!zone) return null
     const cd    = buildChartData(readings, timeRange)
@@ -332,7 +354,7 @@ export default function AnalyticsPage() {
   const fitted       = sensorsOf(selectedZone)
   const notMeasured  = selectedZone?.deviceId ? notMeasuredText(selectedZone) : null
   const monitored    = fitted.climate || fitted.light || fitted.moisture
-  const isOwner      = selectedZone?.userId === user?.uid  // the board's settings belong to the zone owner
+  const canManage    = canManageZone(selectedZone, user, isAdmin)  // the board's settings: the zone owner's, or an admin's
 
   // Summary card values from live latestXxx fields
   const avgTemp     = avg(activeZones.map(z => z.latestTemp).filter(v => v != null))
@@ -503,15 +525,15 @@ export default function AnalyticsPage() {
         {notMeasured && monitored && (
           <p className="flex items-center gap-2 text-body-md text-on-surface-variant">
             <Icon name="info" size={20} />{notMeasured}
-            {isOwner && <> · <Link to={`/devices/${selectedZone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
+            {canManage && <> · <Link to={`/devices/${selectedZone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
           </p>
         )}
 
         {/* Trend charts */}
         {!monitored ? (
           <EmptyState icon="sensors_off" title="This zone isn't monitored"
-            body={`Its sensor node has no sensors ticked, so there are no trends to show.${isOwner ? ' Tick the fitted sensors in Device settings.' : ''}`}
-            action={isOwner && <Link to={`/devices/${selectedZone.deviceId}`} className="btn-tonal">Device settings</Link>} />
+            body={`Its sensor node has no sensors ticked, so there are no trends to show.${canManage ? ' Tick the fitted sensors in Device settings.' : ''}`}
+            action={canManage && <Link to={`/devices/${selectedZone.deviceId}`} className="btn-tonal">Device settings</Link>} />
         ) : (
         <div className={`grid grid-cols-1 gap-6 lg:grid-cols-2 transition-opacity ${loadingReadings ? 'opacity-50' : ''}`}>
           {[

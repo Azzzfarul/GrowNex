@@ -8,6 +8,8 @@ import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
 import { modulesOf, zoneModules, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
+import { canManageZone, isVisitingAdmin, withZone, overviewCounts, zonesWithout } from '../src/lib/admin.js'
+import { awaitingReply, notificationPath, sortRequests } from '../src/lib/support.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
 const reading = (ms, temperature) => ({ timestamp: new Date(ms), temperature })
@@ -363,4 +365,57 @@ test('a zone without a sensor shows and scores nothing for it', () => {
 
   const none = buildOverviewSummary({ selectedZone: { deviceId: 'D', hasMoistureSensor: false, hasClimateSensor: false }, plants: [plant], results: {} })
   assert.match(none.text, /aren't judged/)
+})
+
+test('canManageZone and isVisitingAdmin', () => {
+  const zone = { userId: 'o', memberIds: ['o', 'm'] }
+  assert.equal(canManageZone(zone, { uid: 'o' }, false), true)
+  assert.equal(canManageZone(zone, { uid: 'm' }, false), false)
+  assert.equal(canManageZone(zone, { uid: 'a' }, true), true)
+  assert.equal(isVisitingAdmin(zone, { uid: 'a' }, true), true)
+  assert.equal(isVisitingAdmin(zone, { uid: 'm' }, true), false)
+  assert.equal(isVisitingAdmin({ userId: 'a' }, { uid: 'a' }, true), false)   // zone from before sharing
+  assert.equal(isVisitingAdmin(zone, { uid: 'x' }, false), false)
+})
+
+test('withZone adds a zone outside the list once', () => {
+  const zones = [{ id: 'z1' }]
+  assert.deepEqual(withZone(zones, { id: 'z2' }).map(z => z.id), ['z1', 'z2'])
+  assert.equal(withZone(zones, { id: 'z1' }).length, 1)
+  assert.equal(withZone(zones, null), zones)
+})
+
+test('awaitingReply: the other side wrote last and it is not resolved', () => {
+  assert.equal(awaitingReply({ status: 'open', lastMessageFrom: 'customer' }, true), true)
+  assert.equal(awaitingReply({ status: 'open', lastMessageFrom: 'customer' }, false), false)
+  assert.equal(awaitingReply({ status: 'in_progress', lastMessageFrom: 'admin' }, false), true)
+  assert.equal(awaitingReply({ status: 'resolved', lastMessageFrom: 'admin' }, false), false)
+})
+
+test('notificationPath: a request first, else its zone, else nowhere', () => {
+  assert.equal(notificationPath({ requestId: 'r1', zoneId: null }), '/help/r1')
+  assert.equal(notificationPath({ zoneId: 'z1' }), '/zones/z1')
+  assert.equal(notificationPath({}), null)
+})
+
+test('sortRequests puts the latest activity first and tolerates a missing time', () => {
+  const t = ms => ({ toMillis: () => ms })
+  const out = sortRequests([{ id: 'a', lastMessageAt: t(1) }, { id: 'b', lastMessageAt: t(3) }, { id: 'c' }])
+  assert.deepEqual(out.map(r => r.id), ['b', 'a', 'c'])
+})
+
+test('overviewCounts buckets zones by status and boards by state', () => {
+  assert.deepEqual(overviewCounts({
+    users: [{}, {}],
+    zones: [{ status: 'healthy' }, { status: 'critical' }, { status: 'attention' }, {}],
+    devices: [{ userId: 'u', status: 'online' }, { userId: 'u', status: 'offline' }, { userId: '', status: 'online' }],
+    requests: [{ status: 'open' }, { status: 'in_progress' }, { status: 'resolved' }],
+  }), { users: 2, zones: { healthy: 1, attention: 1, critical: 1, unknown: 1 },
+        devices: { online: 1, offline: 1, unclaimed: 1 }, openRequests: 2 })
+})
+
+test('zonesWithout offers only zones free for that board type', () => {
+  const zones = [{ id: 'a', deviceId: 'X' }, { id: 'b', cameraDeviceId: 'C' }, { id: 'c' }]
+  assert.deepEqual(zonesWithout(zones, 'indoor').map(z => z.id), ['b', 'c'])
+  assert.deepEqual(zonesWithout(zones, 'camera').map(z => z.id), ['a', 'c'])
 })

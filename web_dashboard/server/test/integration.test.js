@@ -87,6 +87,24 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     const j = await res.json()
     users[name] = { uid: j.localId, token: j.idToken }
   }
+  // A fresh token: picks up custom-claim changes (admin) and replaces a revoked one.
+  const signIn = async (name) => {
+    const res = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `${name}@test.local`, password: 'secret123', returnSecureToken: true }),
+    })
+    const j = await res.json()
+    users[name].token = j.idToken
+  }
+  // Runs a server script (seed.js, make-admin.js) against the emulators; resolves its output.
+  const runScript = (file, ...args) => new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [file, ...args], { cwd: SERVER_DIR,
+      env: { ...process.env, FIREBASE_PROJECT_ID: PROJECT, FIREBASE_STORAGE_BUCKET: BUCKET } })
+    let out = ''
+    p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d })
+    p.on('exit', code => code === 0 ? resolve(out) : reject(new Error(out)))
+  })
 
   const publish = (topic, payload, opts = {}) =>
     device.publishAsync(topic, Buffer.isBuffer(payload) || typeof payload === 'string' ? payload : JSON.stringify(payload), opts)
@@ -101,6 +119,23 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
   const notifs = async (uid, type) =>
     (await db.collection('notifications').where('userId', '==', uid).get()).docs
       .map(d => d.data()).filter(n => !type || n.type === type)
+
+  // Firestore/Storage REST calls as a signed-in user, so the security rules apply. Resolve the HTTP status.
+  // GET on a collection path is an unfiltered list.
+  const FS = () => `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/(default)/documents`
+  const as = (who, path, { method = 'GET', fields } = {}) => {
+    const mask = method === 'PATCH' ? '?' + Object.keys(fields).map(f => `updateMask.fieldPaths=${f}`).join('&') : ''
+    return fetch(`${FS()}/${path}${mask}`, {
+      method,
+      headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
+      body: fields ? JSON.stringify({ fields }) : undefined,
+    }).then(r => r.status)
+  }
+  const str = v => ({ stringValue: v }), bool = v => ({ booleanValue: v })
+  const arr = (...v) => ({ arrayValue: { values: v.map(str) } })
+  const upload = (who, path, { type = 'image/jpeg', body = Buffer.from('jpg') } = {}) => fetch(`http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${BUCKET}/o?name=${encodeURIComponent(path)}`, {
+    method: 'POST', headers: { Authorization: `Firebase ${users[who].token}`, 'Content-Type': type }, body,
+  }).then(r => r.status)
 
   before(async () => {
     initializeApp({ projectId: PROJECT, storageBucket: BUCKET })
@@ -121,6 +156,9 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await signUp('alice')
     await signUp('bob')
     await signUp('carol')
+    await signUp('dana')   // made admin by the make-admin.js test, then used as the admin
+    await signUp('erin')
+    await signUp('gina')   // a customer for the admin tests (carol's account is deleted by the sharing test)
   })
 
   after(async () => {
@@ -714,19 +752,6 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
   })
 
   test('security rules keep each user to their own data and boards', async () => {
-    const FS = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/(default)/documents`
-    const as = (who, path, { method = 'GET', fields } = {}) => {
-      const mask = method === 'PATCH' ? '?' + Object.keys(fields).map(f => `updateMask.fieldPaths=${f}`).join('&') : ''
-      return fetch(`${FS}/${path}${mask}`, {
-        method,
-        headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
-        body: fields ? JSON.stringify({ fields }) : undefined,
-      }).then(r => r.status)
-    }
-    const str = v => ({ stringValue: v }), bool = v => ({ booleanValue: v })
-    const upload = (who, path, { type = 'image/jpeg', body = Buffer.from('jpg') } = {}) => fetch(`http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${BUCKET}/o?name=${encodeURIComponent(path)}`, {
-      method: 'POST', headers: { Authorization: `Firebase ${users[who].token}`, 'Content-Type': type }, body,
-    }).then(r => r.status)
 
     // Alice uses her own zone and board as before
     assert.equal(await as('alice', `zones/${ids.zoneA}`), 200)
@@ -741,7 +766,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal(await as('bob', 'devices/ESP32-T1', { method: 'PATCH', fields: { irrigationActive: bool(true) } }), 403, "switch alice's pump")
     assert.equal(await as('bob', `automationConfig/${ids.zoneA}`, { method: 'PATCH', fields: { wateringSchedule: str('07:00') } }), 403, "change alice's schedule")
     assert.equal(await upload('bob', `zonePhotos/${ids.zoneA}.jpg`), 403, "replace alice's zone photo")
-    const list = (who, collectionId, userId) => fetch(`${FS}:runQuery`, {
+    const list = (who, collectionId, userId) => fetch(`${FS()}:runQuery`, {
       method: 'POST', headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ structuredQuery: { from: [{ collectionId }],
         ...(userId === undefined ? {} : { where: { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: str(userId) } } }) } }),
@@ -751,7 +776,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal(await list('bob', 'devices', users.alice.uid), 403, "list alice's boards")
     assert.equal(await list('bob', 'devices', users.bob.uid), 200, 'list his own boards')
     assert.equal(await list('bob', 'devices', ''), 200, 'list unclaimed boards')
-    const diagnosesOf = (who, zoneId, plantId) => fetch(`${FS}:runQuery`, {
+    const diagnosesOf = (who, zoneId, plantId) => fetch(`${FS()}:runQuery`, {
       method: 'POST', headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'plantDiagnoses' }], where: { compositeFilter: { op: 'AND', filters: [
         { fieldFilter: { field: { fieldPath: 'zoneId' }, op: 'EQUAL', value: str(zoneId) } },
@@ -793,18 +818,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
   })
 
   test('zone sharing: the owner adds and removes members by email; members use the zone, not its boards', async () => {
-    const FS = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/(default)/documents`
-    const as = (who, path, { method = 'GET', fields } = {}) => {
-      const mask = method === 'PATCH' ? '?' + Object.keys(fields).map(f => `updateMask.fieldPaths=${f}`).join('&') : ''
-      return fetch(`${FS}/${path}${mask}`, {
-        method,
-        headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
-        body: fields ? JSON.stringify({ fields }) : undefined,
-      }).then(r => r.status)
-    }
-    const str = v => ({ stringValue: v }), bool = v => ({ booleanValue: v })
-    const arr = (...v) => ({ arrayValue: { values: v.map(str) } })
-    const myZones = (who) => fetch(`${FS}:runQuery`, {
+    const myZones = (who) => fetch(`${FS()}:runQuery`, {
       method: 'POST', headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'zones' }],
         where: { fieldFilter: { field: { fieldPath: 'memberIds' }, op: 'ARRAY_CONTAINS', value: str(users[who].uid) } } } }),
@@ -836,7 +850,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     const diagPath = `plantDiagnoses/${A}/diagShared1.jpg`
     await bucket.file(diagPath).save(Buffer.from('d'))
     await db.doc('plantDiagnoses/diagShared1').set({ userId: A, zoneId: Z, plantId: ids.basil, storagePath: diagPath })
-    const diagnosesOf = (who) => fetch(`${FS}:runQuery`, {
+    const diagnosesOf = (who) => fetch(`${FS()}:runQuery`, {
       method: 'POST', headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'plantDiagnoses' }], where: { compositeFilter: { op: 'AND', filters: [
         { fieldFilter: { field: { fieldPath: 'zoneId' }, op: 'EQUAL', value: str(Z) } },
@@ -886,18 +900,293 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await docData(`zones/${Z}`)).members[users.carol.uid], undefined)
   })
 
+  test('make-admin.js grants and revokes admin; a revoked token is refused', async () => {
+    await runScript('make-admin.js', 'dana@test.local')
+    assert.equal((await auth.getUser(users.dana.uid)).customClaims?.admin, true)
+    assert.equal((await docData(`users/${users.dana.uid}`))?.admin, true)
+
+    await assert.rejects(runScript('make-admin.js', 'nobody@test.local'))
+    await assert.rejects(runScript('make-admin.js'))
+
+    await runScript('make-admin.js', 'erin@test.local')
+    await signIn('erin')
+    assert.equal(await as('erin', `users/${users.dana.uid}`), 200, 'an admin reads any profile')
+    await sleep(1100)   // revocation has 1 s resolution: a token from the same second still passes
+    await runScript('make-admin.js', 'erin@test.local', '--revoke')
+    // The rules can't see revocation, so they also check users.admin: the old token loses admin at once
+    assert.equal(await as('erin', `users/${users.dana.uid}`), 403, 'a revoked admin is refused by the rules at once')
+    assert.equal((await auth.getUser(users.erin.uid)).customClaims?.admin, undefined)
+    assert.equal('admin' in ((await docData(`users/${users.erin.uid}`)) ?? {}), false)
+    // Revoking signs her out everywhere: the token that carried the claim no longer works
+    assert.equal((await api('/api/auth/me', { token: users.erin.token })).status, 401)
+    // A revoke whose claim change failed: the claim outlives the users.admin mirror, and the API ignores it
+    await auth.setCustomUserClaims(users.erin.uid, { admin: true })
+    await signIn('erin')
+    assert.equal((await api('/api/admin/users', { token: users.erin.token })).status, 403, 'a claim without the mirror is no admin')
+    await auth.setCustomUserClaims(users.erin.uid, null)
+
+    await signIn('dana')   // later tests need a token that carries the claim
+  })
+
+  test("admins reach every customer's zone and board; nobody else gains anything", async () => {
+    const G = users.gina.uid, B = users.bob.uid, D = users.dana.uid
+    ids.zoneG = 'zoneAdmG'; ids.zoneB9 = 'zoneAdmB'
+    await db.doc(`zones/${ids.zoneG}`).set({ userId: G, memberIds: [G], zoneName: 'Gina greenhouse', zoneType: 'indoor', status: 'healthy' })
+    await db.doc(`zones/${ids.zoneB9}`).set({ userId: B, memberIds: [B], members: { [B]: 'bob@test.local' }, zoneName: 'Bob balcony', zoneType: 'outdoor', status: 'healthy' })
+    await db.doc('plants/plantAdmG').set({ zoneId: ids.zoneG, nickname: 'Fern', species: 'Fern' })
+    await db.doc(`automationConfig/${ids.zoneG}`).set({ autoWatering: false })
+    await db.doc(`zones/${ids.zoneG}/statsDaily/2026-12-01`).set({ hours: {} })
+    await db.doc('plantDiagnoses/diagAdmG').set({ userId: G, zoneId: ids.zoneG, plantId: 'plantAdmG' })
+    await db.doc('devices/ESP32-ADM-G1').set({ userId: G, deviceType: 'indoor', deviceName: 'G1', status: 'offline' })
+    await db.doc('devices/ESP32-ADM-FREE').set({ userId: '', deviceType: 'indoor', deviceName: 'free', status: 'offline' })
+    await db.doc('supportRequests/reqAdmG').set({ userId: G, kind: 'problem', subject: 'Pump', status: 'open' })
+    await db.doc('supportRequests/reqAdmG/messages/m1').set({ authorId: G, fromAdmin: false, text: 'Not watering' })
+
+    // Only the server grants the role: nobody writes users.admin, not even an admin
+    assert.equal(await as('gina', `users/${G}`, { method: 'PATCH', fields: { username: str('Gina'), admin: bool(true) } }), 403, 'gina creates her profile as admin')
+    assert.equal(await as('gina', `users/${G}`, { method: 'PATCH', fields: { username: str('Gina'), email: str('gina@test.local') } }), 200)
+    assert.equal(await as('bob', `users/${B}`, { method: 'PATCH', fields: { admin: bool(true) } }), 403, 'bob makes himself admin')
+    assert.equal(await as('bob', `users/${B}`, { method: 'PATCH', fields: { username: str('Bobby') } }), 200)
+    assert.equal(await as('dana', `users/${D}`, { method: 'PATCH', fields: { admin: bool(false) } }), 403, 'only the server changes the role')
+
+    // The admin reads a customer's zone, plants, automation, history, profile and diagnoses...
+    for (const path of [`zones/${ids.zoneG}`, 'plants/plantAdmG', `automationConfig/${ids.zoneG}`,
+      `zones/${ids.zoneG}/statsDaily/2026-12-01`, `users/${G}`, 'plantDiagnoses/diagAdmG'])
+      assert.equal(await as('dana', path), 200, `admin reads ${path}`)
+    // ...and lists every board, zone and request (the console's unfiltered queries); nobody else may
+    for (const col of ['devices', 'zones', 'supportRequests']) {
+      assert.equal(await as('dana', col), 200, `admin lists ${col}`)
+      assert.equal(await as('bob', col), 403, `bob lists ${col}`)
+    }
+    assert.equal(await as('bob', `zones/${ids.zoneG}`), 403, "bob reads gina's zone")
+    assert.equal(await as('bob', `users/${G}`), 403, "bob reads gina's profile")
+
+    // ...edits it, but never its owner or members
+    assert.equal(await as('dana', `zones/${ids.zoneG}`, { method: 'PATCH', fields: { zoneName: str('Renamed by support') } }), 200)
+    assert.equal(await as('dana', `zones/${ids.zoneG}`, { method: 'PATCH', fields: { userId: str(D) } }), 403, 'change the owner')
+    assert.equal(await as('dana', `zones/${ids.zoneG}`, { method: 'PATCH', fields: { memberIds: arr(G, D) } }), 403, 'add herself')
+    assert.equal(await as('dana', 'plants/plantAdmG', { method: 'PATCH', fields: { nickname: str('Fern 2') } }), 200)
+    assert.equal(await as('dana', `automationConfig/${ids.zoneG}`, { method: 'PATCH', fields: { autoWatering: bool(true) } }), 200)
+    assert.equal(await upload('dana', `zonePhotos/${ids.zoneG}.jpg`), 200)
+    assert.equal(await upload('bob', `zonePhotos/${ids.zoneG}.jpg`), 403)
+
+    // Boards: a customer's board goes only into that customer's zones, and stays theirs
+    assert.equal(await as('dana', `zones/${ids.zoneB9}`, { method: 'PATCH', fields: { deviceId: str('ESP32-ADM-G1') } }), 403, "gina's board in bob's zone")
+    assert.equal(await as('dana', `zones/${ids.zoneG}`, { method: 'PATCH', fields: { deviceId: str('ESP32-ADM-G1') } }), 200)
+    assert.equal(await as('dana', 'devices/ESP32-ADM-G1', { method: 'PATCH', fields: { assignedZoneId: str(ids.zoneB9) } }), 403, "into bob's zone")
+    assert.equal(await as('dana', 'devices/ESP32-ADM-G1', { method: 'PATCH', fields: { assignedZoneId: str(ids.zoneG) } }), 200)
+    assert.equal(await as('dana', 'devices/ESP32-ADM-G1', { method: 'PATCH', fields: { userId: str(D) } }), 403, 'take the board')
+    assert.equal(await as('dana', 'devices/ESP32-ADM-G1', { method: 'PATCH', fields: { deviceName: str('Greenhouse'), hasLightingModule: bool(true) } }), 200)
+    assert.equal(await as('bob', 'devices/ESP32-ADM-FREE', { method: 'PATCH', fields: { userId: str(G) } }), 403, 'bob gives a board away')
+    assert.equal(await as('dana', 'devices/ESP32-ADM-FREE', { method: 'PATCH', fields: { userId: str(G) } }), 200, 'give it to gina')
+    assert.equal((await docData('devices/ESP32-ADM-FREE')).userId, G)
+
+    // A zone made for the customer is the customer's alone; the admin may delete it
+    assert.equal(await as('dana', 'zones/zoneAdmNew', { method: 'PATCH', fields: { userId: str(G), memberIds: arr(G, D), zoneName: str('x') } }), 403)
+    assert.equal(await as('dana', 'zones/zoneAdmNew', { method: 'PATCH', fields: { userId: str(G), memberIds: arr(G), zoneName: str('Seedlings') } }), 200)
+    assert.equal(await as('dana', 'zones/zoneAdmNew', { method: 'DELETE' }), 200)
+
+    // Support requests: the customer and admins read them; clients never write them
+    const requestsOf = (who, uid) => fetch(`${FS()}:runQuery`, {
+      method: 'POST', headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'supportRequests' }],
+        where: { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: str(uid) } } } }),
+    }).then(r => r.status)
+    assert.equal(await requestsOf('gina', G), 200)
+    assert.equal(await requestsOf('bob', G), 403)
+    for (const path of ['supportRequests/reqAdmG', 'supportRequests/reqAdmG/messages/m1']) {
+      assert.equal(await as('gina', path), 200, `gina reads ${path}`)
+      assert.equal(await as('dana', path), 200, `admin reads ${path}`)
+      assert.equal(await as('bob', path), 403, `bob reads ${path}`)
+    }
+    assert.equal(await as('gina', 'supportRequests/reqAdmG', { method: 'PATCH', fields: { status: str('resolved') } }), 403, 'clients never write requests')
+    assert.equal(await as('bob', 'supportRequests/reqAdmG', { method: 'DELETE' }), 403)
+    assert.equal(await as('gina', 'supportRequests/reqAdmG/messages/m1', { method: 'DELETE' }), 200, 'account-deletion fallback')
+  })
+
+  test('admins use AI routes and manage members in customer zones', async () => {
+    const G = users.gina.uid, B = users.bob.uid
+    const summary = (who) => api('/api/ai/analytics-summary', { token: users[who].token, method: 'POST', body: { zoneId: ids.zoneG, timeRange: 'today', cacheOnly: true } })
+    assert.equal((await summary('dana')).status, 200)
+    assert.equal((await summary('bob')).status, 403)
+    const plan = await api('/api/ai/automation-plan', { token: users.dana.token, method: 'POST', body: { zoneId: ids.zoneG } })
+    assert.equal(plan.status, 200)
+    assert.equal((await plan.json()).source, 'fallback')
+
+    // zoneG predates sharing (no members map): the owner's entry must get the owner's email, not the admin's
+    const add = (who, email) => api(`/api/zones/${ids.zoneG}/members`, { token: users[who].token, method: 'POST', body: { email } })
+    assert.equal((await add('dana', 'bob@test.local')).status, 201)
+    const zone = await docData(`zones/${ids.zoneG}`)
+    assert.deepEqual(zone.memberIds, [G, B])
+    assert.equal(zone.members[G], 'gina@test.local')
+    assert.equal(zone.members[B], 'bob@test.local')
+    assert.equal((await api(`/api/zones/${ids.zoneG}/members/${B}`, { token: users.dana.token, method: 'DELETE' })).status, 200)
+    assert.deepEqual((await docData(`zones/${ids.zoneG}`)).memberIds, [G])
+    assert.equal((await add('bob', 'erin@test.local')).status, 403, 'a non-member, non-admin')
+  })
+
+  test('support: customers open requests, admins answer, each side is notified', async () => {
+    const G = users.gina.uid, D = users.dana.uid
+    await db.recursiveDelete(db.doc('supportRequests/reqAdmG'))   // the rules test's fixture would count as open
+    const call = (who, path, method, body) => api(`/api/support${path}`, { token: users[who].token, method, body })
+    const open = (who, body) => call(who, '', 'POST', body)
+    const about = (uid, id) => notifs(uid, 'support').then(ns => ns.filter(n => n.requestId === id))
+
+    const res = await open('gina', { kind: 'problem', zoneId: ids.zoneG, subject: 'Pump', message: 'Not watering' })
+    assert.equal(res.status, 201, await res.clone().text())
+    const { id } = await res.json()
+    const req = await docData(`supportRequests/${id}`)
+    assert.equal(req.userId, G)
+    assert.equal(req.userEmail, 'gina@test.local')
+    assert.equal(req.zoneName, (await docData(`zones/${ids.zoneG}`)).zoneName)
+    assert.equal(req.status, 'open')
+    assert.equal(req.assignedTo, null)
+    assert.equal(req.lastMessageFrom, 'customer')
+    const msgs = await db.collection(`supportRequests/${id}/messages`).get()
+    assert.equal(msgs.size, 1)
+    assert.equal(msgs.docs[0].data().fromAdmin, false)
+    const toAdmin = await about(D, id)
+    assert.equal(toAdmin.length, 1, 'every admin hears of a new request')
+    assert.equal(toAdmin[0].zoneId, null, 'a tap opens the request, not the zone')
+
+    assert.equal((await open('gina', { kind: 'problem', zoneId: ids.zoneB9, subject: 'x', message: 'y' })).status, 403, "bob's zone")
+    assert.equal((await open('gina', { kind: 'x', subject: 'x', message: 'y' })).status, 400)
+    assert.equal((await call('bob', `/${id}/messages`, 'POST', { text: 'hi' })).status, 403)
+    assert.equal((await call('dana', '/nope', 'PATCH', { status: 'resolved' })).status, 404)
+
+    assert.equal((await call('dana', `/${id}`, 'PATCH', { assign: true })).status, 200)
+    assert.equal((await docData(`supportRequests/${id}`)).assignedTo, D)
+    assert.equal((await docData(`supportRequests/${id}`)).assignedEmail, 'dana@test.local')
+    assert.equal((await call('dana', `/${id}/messages`, 'POST', { text: 'On it' })).status, 201)
+    assert.equal((await docData(`supportRequests/${id}`)).lastMessageFrom, 'admin')
+    assert.equal((await about(G, id)).length, 1, 'the customer hears the reply')
+
+    assert.equal((await call('gina', `/${id}`, 'PATCH', { status: 'resolved' })).status, 403, 'customers do not change status')
+    assert.equal((await call('dana', `/${id}`, 'PATCH', { status: 'resolved' })).status, 200)
+    assert.equal((await about(G, id)).length, 2, 'and hears it was resolved')
+
+    assert.equal((await call('gina', `/${id}/messages`, 'POST', { text: 'Still dry' })).status, 201)
+    assert.equal((await docData(`supportRequests/${id}`)).status, 'open', 'a customer reply reopens it')
+    assert.equal((await about(D, id)).length, 2, 'the assigned admin hears it')
+
+    for (let i = 0; i < 4; i++) assert.equal((await open('gina', { kind: 'setup', subject: `s${i}`, message: 'm' })).status, 201)
+    assert.equal((await open('gina', { kind: 'setup', subject: 's5', message: 'm' })).status, 409, 'the 6th open request')
+
+    // A reply reopens a resolved request, so it counts toward the cap too
+    assert.equal((await call('dana', `/${id}`, 'PATCH', { status: 'resolved' })).status, 200)
+    const fifth = await open('gina', { kind: 'setup', subject: 's6', message: 'm' })
+    assert.equal(fifth.status, 201)
+    assert.equal((await call('gina', `/${id}/messages`, 'POST', { text: 'Again' })).status, 409, 'a reply that would make a 6th open one')
+    assert.equal((await docData(`supportRequests/${id}`)).status, 'resolved')
+
+    // 30 customer posts a day, requests plus replies; admins aren't counted
+    const { id: openId } = await fifth.json()
+    await db.doc(`aiQuota/${G}`).set({ day: new Date().toISOString().slice(0, 10), used: { support: 30 } }, { merge: true })
+    assert.equal((await call('gina', `/${openId}/messages`, 'POST', { text: 'More' })).status, 429, 'the 31st post today')
+    assert.equal((await call('dana', `/${openId}/messages`, 'POST', { text: 'Reply' })).status, 201)
+    await db.doc(`aiQuota/${G}`).update({ 'used.support': FieldValue.delete() })
+  })
+
+  test('admin routes: admins only; list, disable, grant and delete users', async () => {
+    const B = users.bob.uid, D = users.dana.uid, G = users.gina.uid
+    const call = (who, path, method = 'GET', body) => api(`/api/admin${path}`, { token: users[who].token, method, body })
+    await signUp('frank')
+    const F = users.frank.uid
+    await db.doc('zones/zoneAdmF').set({ userId: F, memberIds: [F], zoneName: 'Frank patio', status: 'healthy' })
+    assert.equal((await api('/api/support', { token: users.frank.token, method: 'POST', body: { kind: 'setup', subject: 'Set up', message: 'Please' } })).status, 201)
+
+    assert.equal((await call('bob', '/users')).status, 403, 'admins only')
+    const list = await call('dana', '/users')
+    assert.equal(list.status, 200)
+    const byUid = Object.fromEntries((await list.json()).users.map(u => [u.uid, u]))
+    assert.equal(byUid[G].email, 'gina@test.local')
+    assert.ok(byUid[G].zoneCount >= 1, 'zones counted')
+    assert.ok(byUid[G].deviceCount >= 1, 'boards counted')
+    assert.equal(byUid[G].admin, false)
+    assert.equal(byUid[G].disabled, false)
+    assert.equal(byUid[D].admin, true)
+
+    assert.equal((await call('dana', `/users/${B}/disabled`, 'POST', { disabled: true })).status, 200)
+    assert.equal((await auth.getUser(B)).disabled, true)
+    assert.equal((await api('/api/auth/me', { token: users.bob.token })).status, 401, 'a disabled login is refused at once')
+    assert.equal((await call('dana', `/users/${B}/disabled`, 'POST', { disabled: false })).status, 200)
+    await signIn('bob')
+    assert.equal((await call('dana', `/users/${B}/disabled`, 'POST', { disabled: 'yes' })).status, 400)
+
+    assert.equal((await call('dana', `/users/${D}/admin`, 'POST', { admin: false })).status, 400, 'not her own role')
+    assert.equal((await call('dana', `/users/${G}/admin`, 'POST', { admin: true })).status, 200)
+    assert.equal((await auth.getUser(G)).customClaims?.admin, true)
+    await signIn('gina')
+    assert.equal(await as('gina', `users/${B}`), 200)
+    assert.equal((await call('dana', `/users/${G}/disabled`, 'POST', { disabled: true })).status, 200)
+    assert.equal(await as('gina', `users/${B}`), 403, 'a disabled admin is refused by the rules at once')
+    assert.equal(await as('gina', `users/${G}`, { method: 'PATCH', fields: { disabled: bool(false) } }), 403, "she can't re-enable herself")
+    assert.equal((await call('dana', `/users/${G}/disabled`, 'POST', { disabled: false })).status, 200)
+    assert.equal('disabled' in ((await docData(`users/${G}`)) ?? {}), false)
+    await signIn('gina')
+    assert.equal(await as('gina', `users/${B}`), 200, 'enabled again, she is an admin again')
+    assert.equal((await call('dana', `/users/${G}/admin`, 'POST', { admin: false })).status, 200)
+    assert.equal((await auth.getUser(G)).customClaims?.admin, undefined)
+    await signIn('gina')   // revoking signed her out
+
+    assert.equal((await call('dana', `/users/${D}`, 'DELETE')).status, 400, 'not herself')
+    assert.equal((await call('dana', '/users/nobody', 'DELETE')).status, 404)
+    assert.equal((await call('dana', `/users/${F}`, 'DELETE')).status, 200)
+    await assert.rejects(auth.getUser(F))
+    assert.equal((await docData('zones/zoneAdmF')), undefined)
+    assert.equal((await db.collection('supportRequests').where('userId', '==', F).get()).size, 0)
+  })
+
+  test("a customer's reply on a request taken by a former admin reaches the current admins", async () => {
+    await signUp('hana')
+    await runScript('make-admin.js', 'erin@test.local')
+    await signIn('erin')
+    const res = await api('/api/support', { token: users.hana.token, method: 'POST', body: { kind: 'problem', subject: 'Leak', message: 'Water everywhere' } })
+    const { id } = await res.json()
+    assert.equal((await api(`/api/support/${id}`, { token: users.erin.token, method: 'PATCH', body: { assign: true } })).status, 200)
+    await runScript('make-admin.js', 'erin@test.local', '--revoke')
+
+    assert.equal((await api(`/api/support/${id}/messages`, { token: users.hana.token, method: 'POST', body: { text: 'Still leaking' } })).status, 201)
+    const replied = async (uid) => (await notifs(uid, 'support')).filter(n => n.requestId === id && n.title === 'Customer replied').length
+    assert.equal(await replied(users.dana.uid), 1, 'a current admin hears about it')
+    assert.equal(await replied(users.erin.uid), 0, 'not the former admin')
+    await db.recursiveDelete(db.doc(`supportRequests/${id}`))
+  })
+
+  test("a customer's reply on a request taken by a disabled admin reaches the current admins", async () => {
+    await runScript('make-admin.js', 'erin@test.local')
+    await signIn('erin')
+    const res = await api('/api/support', { token: users.hana.token, method: 'POST', body: { kind: 'problem', subject: 'Drip', message: 'Too slow' } })
+    const { id } = await res.json()
+    assert.equal((await api(`/api/support/${id}`, { token: users.erin.token, method: 'PATCH', body: { assign: true } })).status, 200)
+    const disable = (disabled) => api(`/api/admin/users/${users.erin.uid}/disabled`, { token: users.dana.token, method: 'POST', body: { disabled } })
+    assert.equal((await disable(true)).status, 200)   // still an admin (users.admin), but can't sign in
+
+    assert.equal((await api(`/api/support/${id}/messages`, { token: users.hana.token, method: 'POST', body: { text: 'Still slow' } })).status, 201)
+    const replied = async (uid) => (await notifs(uid, 'support')).filter(n => n.requestId === id && n.title === 'Customer replied').length
+    assert.equal(await replied(users.dana.uid), 1, 'a current admin hears about it')
+    assert.equal(await replied(users.erin.uid), 0, 'not the disabled admin')
+    assert.equal((await disable(false)).status, 200)
+    await runScript('make-admin.js', 'erin@test.local', '--revoke')
+    await db.recursiveDelete(db.doc(`supportRequests/${id}`))
+  })
+
   test('account deletion removes all of the user’s data and nobody else’s', async () => {
     const A = users.alice.uid
     await db.doc(`zones/${ids.zoneA}/aiCache/today`).set({ payload: {} })
     await bucket.file(`zonePhotos/${ids.zoneA}.jpg`).save(Buffer.from('z'))
     await bucket.file(`plantPhotos/${ids.basil}.jpg`).save(Buffer.from('p'))
 
-    for (const [who, id, zoneId] of [['alice', 'diagDelA'], ['bob', 'diagDelB'], ['bob', 'diagDelBinA', ids.zoneA]]) {
+    // diagDelAbyAdmin: one she made as an admin in bob's zone, which is bob's record
+    for (const [who, id, zoneId, byAdmin] of [['alice', 'diagDelA'], ['bob', 'diagDelB'], ['bob', 'diagDelBinA', ids.zoneA], ['alice', 'diagDelAbyAdmin', ids.zoneB, true]]) {
       const storagePath = `plantDiagnoses/${users[who].uid}/${id}.jpg`
       await bucket.file(storagePath).save(Buffer.from('d'))
-      await db.doc(`plantDiagnoses/${id}`).set({ userId: users[who].uid, plantId: 'p', storagePath, ...(zoneId && { zoneId }) })
+      await db.doc(`plantDiagnoses/${id}`).set({ userId: users[who].uid, plantId: 'p', storagePath, ...(zoneId && { zoneId }), ...(byAdmin && { byAdmin }) })
     }
     await db.doc(`aiQuota/${A}`).set({ day: '2026-01-01', used: { diagnosis: 1 } })
+    const help = await api('/api/support', { token: users.alice.token, method: 'POST', body: { kind: 'problem', subject: 'Bye', message: 'Leaving' } })
+    assert.equal(help.status, 201)
+    const { id: helpId } = await help.json()
 
     const res = await api('/api/auth/me', { token: users.alice.token, method: 'DELETE' })
     assert.equal(res.status, 200, await res.text())
@@ -905,6 +1194,8 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     for (const sub of ['statsDaily', 'aiCache', 'snapshots'])
       assert.equal((await db.collection(`zones/${ids.zoneA}/${sub}`).get()).size, 0, `${sub} deleted`)
     assert.equal((await db.collection('zones').where('userId', '==', A).get()).size, 0)
+    assert.equal((await db.collection('supportRequests').where('userId', '==', A).get()).size, 0, 'her help requests')
+    assert.equal((await db.collection(`supportRequests/${helpId}/messages`).get()).size, 0, 'and their messages')
     assert.equal((await db.collection('plants').where('zoneId', '==', ids.zoneA).get()).size, 0)
     assert.equal((await db.doc(`automationConfig/${ids.zoneA}`).get()).exists, false)
     assert.equal((await db.collection('devices').where('userId', '==', A).get()).size, 0)
@@ -916,8 +1207,8 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     const [left] = await bucket.getFiles({ prefix: `zoneSnapshots/${ids.zoneA}/` })
     assert.equal(left.length, 0)
 
-    assert.equal((await db.collection('plantDiagnoses').where('userId', '==', A).get()).size, 0, 'diagnoses deleted')
-    assert.equal((await bucket.getFiles({ prefix: `plantDiagnoses/${A}/` }))[0].length, 0, 'diagnosis photos deleted')
+    assert.deepEqual((await db.collection('plantDiagnoses').where('userId', '==', A).get()).docs.map(d => d.id), ['diagDelAbyAdmin'], 'diagnoses deleted, but not one made as an admin')
+    assert.deepEqual((await bucket.getFiles({ prefix: `plantDiagnoses/${A}/` }))[0].map(f => f.name), [`plantDiagnoses/${A}/diagDelAbyAdmin.jpg`], 'photos too')
     assert.equal((await db.doc('plantDiagnoses/diagDelBinA').get()).exists, false, "bob's diagnosis in her zone went with it")
     assert.equal((await bucket.file(`plantDiagnoses/${users.bob.uid}/diagDelBinA.jpg`).exists())[0], false, '...photo too')
     assert.equal((await db.doc(`aiQuota/${A}`).get()).exists, false, 'her AI counts deleted')
@@ -929,13 +1220,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
 
   test('seed.js seeds demo data and --clean removes it, even past 500 docs', { timeout: 60000 }, async () => {
     const B = users.bob.uid
-    const run = (...args) => new Promise((resolve, reject) => {
-      const p = spawn(process.execPath, ['seed.js', ...args], { cwd: SERVER_DIR,
-        env: { ...process.env, FIREBASE_PROJECT_ID: PROJECT, FIREBASE_STORAGE_BUCKET: BUCKET } })
-      let out = ''
-      p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { out += d })
-      p.on('exit', code => code === 0 ? resolve(out) : reject(new Error(out)))
-    })
+    const run = (...args) => runScript('seed.js', ...args)
     await run(B)
     const zones = await db.collection('zones').where('userId', '==', B).where('_demo', '==', true).get()
     assert.equal(zones.size, 1)

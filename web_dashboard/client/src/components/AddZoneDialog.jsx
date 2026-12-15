@@ -8,8 +8,11 @@ import Dialog from './ui/Dialog'
 import TextField from './ui/TextField'
 import Icon from './ui/Icon'
 
-export default function AddZoneDialog({ onClose }) {
+// owner: { uid, email } when an admin creates the zone for a customer (admin console); else the user's own.
+export default function AddZoneDialog({ onClose, owner = null }) {
   const { user } = useAuth()
+  const ownerUid = owner?.uid ?? user.uid
+  const ownerEmail = owner ? owner.email : user.email ?? ''
   const navigate = useNavigate()
   const [zoneName, setZoneName] = useState('')
   const [zoneType, setZoneType] = useState('indoor')
@@ -41,9 +44,9 @@ export default function AddZoneDialog({ onClose }) {
       try {
         const zoneRef = doc(collection(db, 'zones'))
         await setDoc(zoneRef, {
-          userId: user.uid,
-          memberIds: [user.uid],  // owner + members (the owner adds more on the zone's Overview tab)
-          members: { [user.uid]: user.email ?? '' },
+          userId: ownerUid,
+          memberIds: [ownerUid],  // owner + members (the owner adds more on the zone's Overview tab)
+          members: { [ownerUid]: ownerEmail },
           zoneName: zoneName.trim(),
           zoneType,
           status: 'healthy',
@@ -72,7 +75,7 @@ export default function AddZoneDialog({ onClose }) {
 
   return (
     <Dialog
-      title="New zone"
+      title={owner ? `New zone for ${owner.email}` : 'New zone'}
       size="md"
       onClose={onClose}
       busy={loading}
