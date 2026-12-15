@@ -5,6 +5,7 @@ import Dialog from './ui/Dialog'
 import TextField from './ui/TextField'
 import Icon from './ui/Icon'
 import { zonesWithout } from '../lib/admin'
+import { zoneModules } from '../lib/modules'
 
 // An admin gives an unclaimed board to a customer and, optionally, puts it in one of their zones.
 // Order matters for the security rules: the board becomes the customer's first, then the zone may
@@ -34,7 +35,7 @@ export default function GiveDeviceDialog({ device, users, onClose, onDone }) {
       if (zoneId) {
         await updateDoc(doc(db, 'zones', zoneId), camera
           ? { cameraDeviceId: device.id }
-          : { deviceId: device.id, hasLight: device.hasLightingModule ?? false, hasFertilizer: device.hasFertilizerModule ?? false })
+          : { deviceId: device.id, ...zoneModules(device) })
         await updateDoc(doc(db, 'devices', device.id), { assignedZoneId: zoneId })
       }
       onDone()
