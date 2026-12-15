@@ -6,6 +6,7 @@ import 'package:mobile_app/models/sensor_reading_model.dart';
 import 'package:mobile_app/models/zone_model.dart';
 import 'package:mobile_app/utils/analytics.dart';
 import 'package:mobile_app/utils/automation_fix.dart';
+import 'package:mobile_app/utils/modules.dart';
 import 'package:mobile_app/utils/plant_diagnosis.dart';
 import 'package:mobile_app/utils/plant_health.dart';
 import 'package:mobile_app/utils/schedules.dart';
@@ -411,5 +412,46 @@ void moreTests() {
     expect(settingsChanged(basis, {...saved, 'wateringDuration': 60}), isTrue);
     expect(settingsChanged(basis, null), isTrue, reason: 'the config was deleted');
     expect(settingsChanged(null, saved), isFalse, reason: 'no basis to compare with');
+  });
+
+  // ── Modular devices (same cases as web lib.test.js) ─────────────────────────
+  test('module defaults: new switches fitted, light and fertilizer absent; zone copy and reset', () {
+    final m = modulesOf({'hasMoistureSensor': false});
+    expect(m['hasIrrigationModule'], isTrue);
+    expect(m['hasLightingModule'], isFalse);
+    expect(m['hasMoistureSensor'], isFalse);
+    expect(zoneModules(modulesOf({'hasIrrigationModule': false, 'hasLightingModule': true})), {
+      'hasIrrigation': false, 'hasFertilizer': false, 'hasLight': true,
+      'hasMoistureSensor': true, 'hasClimateSensor': true, 'hasLightSensor': true,
+    });
+    expect(zoneModules(null), {
+      'hasIrrigation': false, 'hasFertilizer': false, 'hasLight': false,
+      'hasMoistureSensor': true, 'hasClimateSensor': true, 'hasLightSensor': true,
+    });
+    expect(offForRemoved({'hasIrrigationModule': false, 'hasLightingModule': true, 'hasMoistureSensor': false}),
+        {'irrigationActive': false});
+  });
+
+  test('a zone without a sensor shows and scores nothing for it', () {
+    const s = (moisture: false, climate: true, light: false);
+    expect(notMeasuredText(s), 'Not measured: light, soil moisture');
+    expect(notMeasuredText(allSensors), isNull);
+    final t = DateTime.now();
+    final masked = maskReadings([SensorReading(id: 'r', timestamp: t, temperature: 25, humidity: 60, lightLevel: 40, moisture: 10)], s);
+    expect([masked.first.temperature, masked.first.humidity, masked.first.lightLevel, masked.first.moisture], [25, 60, null, null]);
+
+    final z = Zone(id: 'z', userId: 'u', zoneName: 'Z', zoneType: 'indoor', status: 'healthy',
+        deviceId: 'D', latestTemp: 25, latestHumid: 60, sensors: s);
+    final p = plant(mMin: 40, mMax: 60, tMin: 20, tMax: 30);
+    final h = plantHealth(p, z, [reading(t, temperature: 25, moisture: 10)]);
+    expect(h.metrics['moisture']!.state, 'not-fitted');
+    expect(h.score, 100, reason: "the dry soil reading isn't counted: no probe is fitted");
+    expect(plantHealthSummary(h), endsWith('Not measured: soil moisture.'));
+
+    final none = Zone(id: 'z', userId: 'u', zoneName: 'Z', zoneType: 'indoor', status: 'unknown',
+        deviceId: 'D', sensors: (moisture: false, climate: false, light: true));
+    const nil = (level: 'none', text: '');
+    expect(buildOverviewSummary(selectedZone: none, plants: [p], temperature: nil, humidity: nil, moisture: nil).text,
+        contains("aren't judged"));
   });
 }

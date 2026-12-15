@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext'
 import { fetchAutomationPlan, aiFallbackMessage } from '../../lib/aiSummary'
 import AiQuotaNote from '../../components/AiQuotaNote'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel, DAYS } from '../../lib/schedules'
+import { modulesOf } from '../../lib/modules'
 
 const SAVE_FAILED = "Couldn't save the change. Please try again."
 const MAX_WATERING_S = 900, MAX_FERTILIZING_S = 900  // validatePlan's caps (server/src/services/aiAnalytics.js)
@@ -144,8 +145,11 @@ export default function AutomationTab({ zone }) {
     })
   }, [zone.deviceId])
 
-  const hasFert  = device?.hasFertilizerModule ?? false
-  const hasLight = device?.hasLightingModule   ?? false
+  const mods     = modulesOf(device)
+  const hasFert  = mods.hasFertilizerModule
+  const hasLight = mods.hasLightingModule
+  const hasPump  = mods.hasIrrigationModule
+  const hasProbe = mods.hasMoistureSensor
   const waterOn  = device?.irrigationActive    ?? false
   const fertOn   = device?.fertilizerActive    ?? false
   const lightOn  = device?.lightActive         ?? false
@@ -155,8 +159,8 @@ export default function AutomationTab({ zone }) {
   const devRef = zone.deviceId ? doc(db, 'devices', zone.deviceId) : null
 
   const actuators = [
-    { label: 'Water',     icon: 'water_drop', on: waterOn,
-      onToggle: () => devRef && updateDoc(devRef, { irrigationActive: !waterOn }) },
+    ...(hasPump  ? [{ label: 'Water',     icon: 'water_drop', on: waterOn,
+      onToggle: () => devRef && updateDoc(devRef, { irrigationActive: !waterOn }) }] : []),
     ...(hasFert  ? [{ label: 'Fertilize', icon: 'compost', on: fertOn,
       onToggle: () => devRef && updateDoc(devRef, { fertilizerActive: !fertOn }) }] : []),
     ...(hasLight ? [{ label: 'Light',     icon: 'light_mode', on: lightOn,
@@ -308,7 +312,7 @@ export default function AutomationTab({ zone }) {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[340px_minmax(0,1fr)] items-start">
       <div className="space-y-4">
         {/* Manual controls */}
-        <section className="card p-5">
+        {actuators.length > 0 && <section className="card p-5">
           <h3 className="card-title mb-1">Manual controls</h3>
           <p className="text-body-sm text-on-surface-variant mb-2">
             {offline ? 'Device offline. Everything is off until it reconnects, then these settings resume.' : 'Turn an actuator on or off right now.'}
@@ -334,7 +338,7 @@ export default function AutomationTab({ zone }) {
               </button>
             ))}
           </div>
-        </section>
+        </section>}
 
         {/* AI recommendation */}
         <section className="card-outlined p-5">
@@ -404,18 +408,23 @@ export default function AutomationTab({ zone }) {
           <p className="text-body-md text-on-surface-variant">Switches save immediately. Schedules are in the server's local time.</p>
         </div>
 
-        <ToggleSetting
-          icon="water_drop"
-          title="Water automation"
-          subtitle="Water when moisture drops below the threshold, and at set times: every day or on chosen days"
-          value={autoWater}
-          busy={savingToggle.autoWateringEnabled}
-          onChange={(v) => { setAutoWater(v); saveToggle({ autoWateringEnabled: v }, () => setAutoWater(!v)) }}
-        >
-          <TextField label="Threshold (%)" type="number" value={waterThresh} onChange={(e) => setWaterThresh(e.target.value)} placeholder="e.g. 30" />
-          <TextField label="Duration (s)" type="number" value={waterDuration} onChange={(e) => setWaterDuration(e.target.value)} placeholder="300" support={runCap(MAX_WATERING_S)} />
-          <ScheduleList key={`water${formEpoch}`} kind="water" onPending={onPending} label="Watering time" list={waterSched} onChange={setWaterSched} placeholder="07:00" support="24-hour, e.g. 07:00, on the days picked above" />
-        </ToggleSetting>
+        {/* With no pump the threshold only reminds; with no probe watering runs on the schedule alone. */}
+        {(hasPump || hasProbe) && (
+          <ToggleSetting
+            icon={hasPump ? 'water_drop' : 'notifications'}
+            title={hasPump ? 'Water automation' : 'Watering reminder'}
+            subtitle={!hasPump ? 'No pump fitted: get a "water by hand" notification when moisture drops below the threshold'
+              : hasProbe ? 'Water when moisture drops below the threshold, and at set times: every day or on chosen days'
+              : 'No soil probe fitted: water at set times, every day or on chosen days'}
+            value={autoWater}
+            busy={savingToggle.autoWateringEnabled}
+            onChange={(v) => { setAutoWater(v); saveToggle({ autoWateringEnabled: v }, () => setAutoWater(!v)) }}
+          >
+            {hasProbe && <TextField label="Threshold (%)" type="number" value={waterThresh} onChange={(e) => setWaterThresh(e.target.value)} placeholder="e.g. 30" />}
+            {hasPump && <TextField label="Duration (s)" type="number" value={waterDuration} onChange={(e) => setWaterDuration(e.target.value)} placeholder="300" support={runCap(MAX_WATERING_S)} />}
+            {hasPump && <ScheduleList key={`water${formEpoch}`} kind="water" onPending={onPending} label="Watering time" list={waterSched} onChange={setWaterSched} placeholder="07:00" support="24-hour, e.g. 07:00, on the days picked above" />}
+          </ToggleSetting>
+        )}
 
         {hasLight && (
           <ToggleSetting

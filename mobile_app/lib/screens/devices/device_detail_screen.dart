@@ -8,6 +8,7 @@ import '../../models/zone_model.dart';
 import '../../services/firestore/device_service.dart';
 import '../../services/firestore/plant_service.dart';
 import '../../services/firestore/zone_service.dart';
+import '../../widgets/module_switches.dart';
 
 class DeviceDetailScreen extends StatefulWidget {
   final Device device;
@@ -20,8 +21,7 @@ class DeviceDetailScreen extends StatefulWidget {
 
 class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   late final TextEditingController _nameCtrl;
-  late bool _hasLightingModule;
-  late bool _hasFertilizerModule;
+  late Map<String, bool> _modules;
   bool _loading = false;
 
   // Live copy of the device doc, so connection status, last sync/photo and the zone stay
@@ -38,8 +38,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     super.initState();
     _device = widget.device;
     _nameCtrl = TextEditingController(text: _device.deviceName);
-    _hasLightingModule = _device.hasLightingModule;
-    _hasFertilizerModule = _device.hasFertilizerModule;
+    _modules = _device.modules;
     _zoneFuture = _loadZoneInfo(_device.assignedZoneId);
     _deviceSub = DeviceService().watchDevice(_device.id).listen(
       (device) {
@@ -128,8 +127,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       await DeviceService().updateDeviceInfo(
         _device.id,
         deviceName: _nameCtrl.text.trim(),
-        hasLightingModule: _hasLightingModule,
-        hasFertilizerModule: _hasFertilizerModule,
+        modules: _modules,
         assignedZoneId: _device.assignedZoneId,
         isCamera: _device.isCamera,
       );
@@ -197,19 +195,10 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                     ],
                   )
                 else ...[
-                  _buildModuleToggle(
-                    icon: Icons.wb_sunny_outlined,
-                    label: 'Light module',
-                    value: _hasLightingModule,
-                    onChanged: (v) => setState(() => _hasLightingModule = v),
-                  ),
-                  const SizedBox(height: 10),
-                  _buildModuleToggle(
-                    icon: Icons.science_outlined,
-                    label: 'Fertilizer module',
-                    value: _hasFertilizerModule,
-                    onChanged: (v) => setState(() => _hasFertilizerModule = v),
-                  ),
+                  Text("What's fitted", style: Theme.of(context).textTheme.titleSmall),
+                  Text("Its zone only shows the controls, automations and readings for what's switched on.",
+                      style: TextStyle(color: cs.onSurfaceVariant)),
+                  ModuleSwitches(values: _modules, onChanged: (k, v) => setState(() => _modules = {..._modules, k: v})),
                 ],
               ],
             ),
@@ -310,19 +299,6 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       ],
     );
   }
-
-  Widget _buildModuleToggle({required IconData icon, required String label, required bool value, required ValueChanged<bool> onChanged}) {
-    final cs = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Icon(icon, color: cs.primary, size: 20),
-        const SizedBox(width: 10),
-        Expanded(child: Text(label)),
-        Switch(value: value, onChanged: onChanged),
-      ],
-    );
-  }
-
 
   Widget _buildInfoRow(String label, String value, {Color? valueColor}) {
     final cs = Theme.of(context).colorScheme;

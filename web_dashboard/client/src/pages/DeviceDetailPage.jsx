@@ -8,6 +8,8 @@ import Dialog from '../components/ui/Dialog'
 import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
+import ModuleList from '../components/ModuleList'
+import { modulesOf, zoneModules, offForRemoved } from '../lib/modules'
 
 function Fact({ label, children, tone = 'text-on-surface' }) {
   return (
@@ -106,7 +108,7 @@ export default function DeviceDetailPage() {
       if (device.assignedZoneId) {
         await updateDoc(doc(db, 'zones', device.assignedZoneId), device.deviceType === 'camera'
           ? { cameraDeviceId: null }
-          : { deviceId: null, hasFertilizer: false, hasLight: false })
+          : { deviceId: null, ...zoneModules(null) })
       }
       await deleteDoc(doc(db, 'devices', deviceId))
       navigate('/devices')
@@ -119,8 +121,7 @@ export default function DeviceDetailPage() {
 
   const form = device && {
     deviceName: device.deviceName || '',
-    hasLightingModule: !!device.hasLightingModule,
-    hasFertilizerModule: !!device.hasFertilizerModule,
+    ...modulesOf(device),
     ...edits,
   }
   const edit = (field, value) => setEdits((e) => ({ ...e, [field]: value }))
@@ -132,13 +133,11 @@ export default function DeviceDetailPage() {
     try {
       const patch = { ...sent }
       if ('deviceName' in patch) patch.deviceName = patch.deviceName.trim()
+      Object.assign(patch, offForRemoved(patch))  // a part just removed is switched off, in case it was running
       if (Object.keys(patch).length) await updateDoc(doc(db, 'devices', deviceId), patch)
       // Keep the zone's copied module flags in sync (OverviewTab copies them on assign)
       if (device.assignedZoneId && device.deviceType !== 'camera') {
-        await updateDoc(doc(db, 'zones', device.assignedZoneId), {
-          hasLight: form.hasLightingModule,
-          hasFertilizer: form.hasFertilizerModule,
-        })
+        await updateDoc(doc(db, 'zones', device.assignedZoneId), zoneModules(form))
       }
       // Keep anything typed while the save was in flight; it hasn't been saved yet.
       setEdits((cur) => Object.fromEntries(Object.entries(cur).filter(([k, v]) => v !== sent[k])))
@@ -207,18 +206,9 @@ export default function DeviceDetailPage() {
             </p>
           ) : (
             <div className="mt-5">
-              <p className="text-title-sm text-on-surface mb-1">Installed modules</p>
-              <p className="text-body-sm text-on-surface-variant mb-2">Controls which automations its zone offers.</p>
-              {[
-                ['light_mode', 'Light module', 'hasLightingModule'],
-                ['science', 'Fertilizer module', 'hasFertilizerModule'],
-              ].map(([icon, label, key]) => (
-                <label key={key} className="state-layer flex items-center gap-4 h-14 px-3 -mx-3 rounded-lg cursor-pointer max-w-md">
-                  <Icon name={icon} className="text-on-surface-variant" />
-                  <span className="flex-1 text-body-lg text-on-surface">{label}</span>
-                  <input type="checkbox" checked={form[key]} onChange={(e) => edit(key, e.target.checked)} className="checkbox" />
-                </label>
-              ))}
+              <p className="text-title-sm text-on-surface mb-1">What's fitted</p>
+              <p className="text-body-sm text-on-surface-variant">Its zone only shows the controls, automations and readings for what's ticked.</p>
+              <ModuleList values={form} onChange={edit} className="max-w-md" />
             </div>
           )}
           <div className="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-outline-variant">

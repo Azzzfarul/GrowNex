@@ -12,6 +12,7 @@ import {
 import { buildPlantProfileMessages, validatePlantProfile } from '../services/aiPlant.js'
 import { diagnosePlantImage, isJpeg, MAX_IMAGE_BYTES } from '../services/aiVision.js'
 import { isMember } from '../services/zoneMembers.js'
+import { sensorsOf, actuatorFitted } from '../services/modules.js'
 import { identifyPlant, isPlantPhoto } from '../services/plantId.js'
 import { reserveAi, aiUsage } from '../services/aiQuota.js'
 
@@ -42,6 +43,8 @@ async function loadAutomationContext(db, zone) {
     current: cfg.exists ? cfg.data() : null,
     hasLight: !!device.hasLightingModule,
     hasFert: !!device.hasFertilizerModule,
+    hasWater: actuatorFitted(device, 'irrigation'),
+    sensors: sensorsOf(device),
     zoneType: zone.data().zoneType,
   }
 }
@@ -143,23 +146,23 @@ router.post('/automation-plan', verifyToken, async (req, res) => {
     if (!zone) return res.status(403).json({ error: 'Forbidden' })
 
     const plants = await loadPlants(db, zoneId)
-    const { current, hasLight, hasFert, zoneType } = await loadAutomationContext(db, zone)
+    const { current, hasLight, hasFert, hasWater, sensors, zoneType } = await loadAutomationContext(db, zone)
     const latest = {
       latestTemp: zone.data().latestTemp ?? null,
       latestHumid: zone.data().latestHumid ?? null,
       latestMoisture: zone.data().latestMoisture ?? null,
     }
     const fallback = (reason, remaining) =>
-      res.json({ source: 'fallback', reason, remaining, plan: fallbackPlan(plants, { hasLight, hasFert }), rationale: [] })
+      res.json({ source: 'fallback', reason, remaining, plan: fallbackPlan(plants, { hasLight, hasFert, hasWater, sensors }), rationale: [] })
 
     if (!aiEnabled()) return fallback('disabled')
     const quota = await reserveAi(db, req.user.uid, 'plan').catch(() => null)
     if (!quota?.ok) return fallback(quota ? 'limit' : 'error', 0)
 
     try {
-      const device = { hasLightingModule: hasLight, hasFertilizerModule: hasFert }
+      const device = { hasLightingModule: hasLight, hasFertilizerModule: hasFert, hasIrrigationModule: hasWater, sensors }
       const { system, user } = buildPlanMessages({ plants, device, latest, current, zoneType })
-      const { plan, rationale } = validatePlan(await chatJson({ system, user, maxTokens: 700 }), { hasLight, hasFert, plants, zoneType })
+      const { plan, rationale } = validatePlan(await chatJson({ system, user, maxTokens: 700 }), { hasLight, hasFert, hasWater, sensors, plants, zoneType })
       return res.json({ source: 'ai', remaining: quota.remaining, plan, rationale })
     } catch (aiErr) {
       console.warn('[ai] automation-plan fallback:', aiErr.message)

@@ -410,6 +410,8 @@ class _AutomationTabState extends State<AutomationTab> {
         final device   = snap.data;
         final hasFert  = device?.hasFertilizerModule ?? false;
         final hasLight = device?.hasLightingModule   ?? false;
+        final hasPump  = device?.hasIrrigationModule ?? true;
+        final hasProbe = device?.hasMoistureSensor   ?? true;
         final isWaterOn  = device?.irrigationActive  ?? false;
         final isFertOn   = device?.fertilizerActive  ?? false;
         final isLightOn  = device?.lightActive        ?? false;
@@ -417,42 +419,41 @@ class _AutomationTabState extends State<AutomationTab> {
         final offline    = device?.status == 'offline';
         final deviceId   = widget.zone.deviceId!;
         final svc        = DeviceService();
+        final controls = <Widget>[
+          if (hasPump)
+            _buildActionCard('Water', Icons.water_drop, isOn: isWaterOn,
+              onToggle: offline ? null : () => svc.updateIrrigationState(deviceId, !isWaterOn)),
+          if (hasFert)
+            _buildActionCard('Fertilize', Icons.grass, isOn: isFertOn,
+              onToggle: offline ? null : () => svc.updateFertilizerState(deviceId, !isFertOn)),
+          if (hasLight)
+            _buildActionCard('Light', Icons.sunny, isOn: isLightOn,
+              onToggle: offline ? null : () => svc.updateLightState(deviceId, !isLightOn)),
+        ];
 
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text('Manual controls', style: tt.titleMedium),
-            if (offline) ...[
+            if (controls.isNotEmpty) ...[
+              Text('Manual controls', style: tt.titleMedium),
+              if (offline) ...[
+                const SizedBox(height: 4),
+                Text('Device offline. Everything is off until it reconnects, then these settings resume.',
+                  style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
               const SizedBox(height: 4),
-              Text('Device offline. Everything is off until it reconnects, then these settings resume.',
+              Text('A pump switched on here stays on until you switch it off, or for at most $_pumpLimitMin minutes: '
+                  'the board then stops it by itself.',
                 style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            ],
-            const SizedBox(height: 4),
-            Text('A pump switched on here stays on until you switch it off, or for at most $_pumpLimitMin minutes: '
-                'the board then stops it by itself.',
-              style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 12),
-            if (hasFert)
-              Row(
-                children: [
-                  Expanded(child: _buildActionCard('Water', Icons.water_drop,
-                    isOn: isWaterOn,
-                    onToggle: offline ? null : () => svc.updateIrrigationState(deviceId, !isWaterOn))),
-                  const SizedBox(width: 12),
-                  Expanded(child: _buildActionCard('Fertilize', Icons.grass,
-                    isOn: isFertOn,
-                    onToggle: offline ? null : () => svc.updateFertilizerState(deviceId, !isFertOn))),
-                ],
-              )
-            else
-              _buildActionCard('Water', Icons.water_drop,
-                isOn: isWaterOn,
-                onToggle: offline ? null : () => svc.updateIrrigationState(deviceId, !isWaterOn)),
-            if (hasLight) ...[
               const SizedBox(height: 12),
-              _buildActionCard('Light', Icons.sunny,
-                isOn: isLightOn,
-                onToggle: offline ? null : () => svc.updateLightState(deviceId, !isLightOn)),
+              // Two per row, only the parts the board has fitted.
+              for (var i = 0; i < controls.length; i += 2) ...[
+                if (i > 0) const SizedBox(height: 12),
+                if (i + 1 < controls.length)
+                  Row(children: [Expanded(child: controls[i]), const SizedBox(width: 12), Expanded(child: controls[i + 1])])
+                else
+                  controls[i],
+              ],
             ],
             const SizedBox(height: 24),
             Row(
@@ -472,9 +473,12 @@ class _AutomationTabState extends State<AutomationTab> {
             const Align(alignment: Alignment.centerRight, child: AiQuotaNote('plan')),
             const SizedBox(height: 12),
             if (_aiPlan != null) _buildAiPlanPreview(),
-            _buildToggleSetting(
-              title: 'Water automation',
-              subtitle: 'Trigger at moisture threshold, or at set times every day or on chosen days',
+            // With no pump the threshold only reminds; with no probe watering runs on the schedule alone.
+            if (hasPump || hasProbe) _buildToggleSetting(
+              title: hasPump ? 'Water automation' : 'Watering reminder',
+              subtitle: !hasPump ? 'No pump fitted: get a "water by hand" notification when moisture drops below the threshold'
+                  : hasProbe ? 'Trigger at moisture threshold, or at set times every day or on chosen days'
+                  : 'No soil probe fitted: water at set times, every day or on chosen days',
               value: _autoWater,
               busy: _savingToggles.contains('autoWateringEnabled'),
               onChanged: (v) {
@@ -483,14 +487,16 @@ class _AutomationTabState extends State<AutomationTab> {
               },
               expandedContent: Column(
                 children: [
-                  TextField(
-                    controller: _wateringThresholdCtrl,
-                    decoration: const InputDecoration(labelText: 'Moisture threshold (%)', border: OutlineInputBorder()),
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
+                  if (hasProbe) ...[
+                    TextField(
+                      controller: _wateringThresholdCtrl,
+                      decoration: const InputDecoration(labelText: 'Moisture threshold (%)', border: OutlineInputBorder()),
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    if (hasPump) const SizedBox(height: 12),
+                  ],
+                  if (hasPump) ...[TextField(
                     controller: _wateringDurationCtrl,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
@@ -506,7 +512,7 @@ class _AutomationTabState extends State<AutomationTab> {
                     kind: 'water', onPending: _setPending, label: 'Watering time (e.g. 07:00)',
                     list: _waterSchedule,
                     onChanged: (l) => setState(() => _waterSchedule = l),
-                  ),
+                  )],
                 ],
               ),
             ),

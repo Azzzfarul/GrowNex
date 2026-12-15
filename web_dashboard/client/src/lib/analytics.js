@@ -1,4 +1,5 @@
 import { compliancePercent } from './plantHealth.js'
+import { sensorsOf } from './modules.js'
 
 // Pure helpers for pages/AnalyticsPage.jsx. Hand-ported to mobile screens/analytics/analytics_screen.dart.
 
@@ -188,6 +189,9 @@ export function buildOverviewSummary({ selectedZone, plants, results }) {
     .filter(r => r && r.level !== 'none')
     .sort((a, b) => rank[b.level] - rank[a.level])
 
+  const fitted = sensorsOf(selectedZone)
+  if (selectedZone.deviceId && !fitted.climate && !fitted.moisture)
+    return { level: 'none', text: "This zone's sensor node has no soil or temperature/humidity sensor, so its conditions aren't judged." }
   if (!ranked.length) {
     const hasPrefs = plants.some(p =>
       p.preferredTemperatureMin != null || p.preferredHumidityMin != null || p.preferredMoistureMin != null)
@@ -197,7 +201,7 @@ export function buildOverviewSummary({ selectedZone, plants, results }) {
       : { level: 'none', text: 'No sensor readings for this zone yet — connect a device to start monitoring.' }
   }
   if (ranked[0].level === 'ok')
-    return { level: 'ok', text: 'Stable and within the ideal range across temperature, humidity and soil moisture.' }
+    return { level: 'ok', text: `Stable and within the ideal range across ${[fitted.climate && 'temperature', fitted.climate && 'humidity', fitted.moisture && 'soil moisture'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.` }
   return { level: ranked[0].level, text: ranked[0].text }
 }
 

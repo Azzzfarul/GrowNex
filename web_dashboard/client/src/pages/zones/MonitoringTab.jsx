@@ -1,13 +1,19 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { doc, onSnapshot, collection, query, where, orderBy, limit } from 'firebase/firestore'
 import { db } from '../../firebase'
 import Icon from '../../components/ui/Icon'
 import Dialog from '../../components/ui/Dialog'
 import { uploadZoneSnapshot } from '../../lib/photoUpload'
+import { sensorsOf, notMeasuredText } from '../../lib/modules'
+import { useAuth } from '../../context/AuthContext'
 
 // Current value coloured against the plants' averaged preferred range
-function Current({ value, unit, min, max }) {
-  if (value == null) return <span className="text-on-surface-variant">–</span>
+// reported: the node has sent readings, so a missing value is a sensor that's fitted but not reading.
+function Current({ value, unit, min, max, reported }) {
+  if (value == null) return reported
+    ? <span className="inline-flex items-center gap-1 text-warning"><Icon name="sensors_off" size={18} />No reading</span>
+    : <span className="text-on-surface-variant">–</span>
   const n = Number(value)
   const hasRange = min != null && max != null
   const tone = !hasRange ? 'text-on-surface' : n < min ? 'text-warning' : n > max ? 'text-error' : 'text-primary'
@@ -59,6 +65,8 @@ function dominantLight(plants) {
 }
 
 export default function MonitoringTab({ zone }) {
+  const { user } = useAuth()
+  const isOwner = zone.userId === user?.uid  // the board's settings belong to the zone owner
   const [device, setDevice] = useState(undefined) // undefined = loading
   const [camera, setCamera] = useState(null)
   const [plants, setPlants] = useState([])
@@ -124,13 +132,16 @@ export default function MonitoringTab({ zone }) {
            p.preferredTemperatureMin != null || p.preferredLightCondition
   )
 
+  // Only the sensors the zone's node has fitted (Device settings); the rest are named in one note.
+  const fitted = sensorsOf(zone)
+  const notMeasured = zone.deviceId ? notMeasuredText(zone) : null
   const rows = [
-    { label: 'Temperature', icon: 'thermostat',          value: zone.latestTemp,     unit: '°C', range: idealTemp,     ideal: rangeStr(idealTemp[0], idealTemp[1], '°C') },
-    { label: 'Humidity',    icon: 'humidity_percentage', value: zone.latestHumid,    unit: '%',  range: idealHumidity, ideal: rangeStr(idealHumidity[0], idealHumidity[1], '%') },
+    { label: 'Temperature', icon: 'thermostat',          value: zone.latestTemp,     unit: '°C', range: idealTemp,     ideal: rangeStr(idealTemp[0], idealTemp[1], '°C'), on: fitted.climate },
+    { label: 'Humidity',    icon: 'humidity_percentage', value: zone.latestHumid,    unit: '%',  range: idealHumidity, ideal: rangeStr(idealHumidity[0], idealHumidity[1], '%'), on: fitted.climate },
     { label: 'Light',       icon: 'light_mode',          value: zone.latestLight,    unit: '%',  range: [null, null],
-      ideal: idealLight ? idealLight.charAt(0).toUpperCase() + idealLight.slice(1) : '—' },
-    { label: 'Soil moisture', icon: 'water_drop',        value: zone.latestMoisture, unit: '%',  range: idealMoisture, ideal: rangeStr(idealMoisture[0], idealMoisture[1], '%') },
-  ]
+      ideal: idealLight ? idealLight.charAt(0).toUpperCase() + idealLight.slice(1) : '—', on: fitted.light },
+    { label: 'Soil moisture', icon: 'water_drop',        value: zone.latestMoisture, unit: '%',  range: idealMoisture, ideal: rangeStr(idealMoisture[0], idealMoisture[1], '%'), on: fitted.moisture },
+  ].filter((r) => !zone.deviceId || r.on)
   const viewer = snapshots.find((s) => s.imageUrl === viewerUrl)
 
   return (
@@ -151,20 +162,35 @@ export default function MonitoringTab({ zone }) {
           {device && !isOnline && (
             <p className="banner banner-warning mx-5 mb-3"><Icon name="warning" />Device is offline — readings may be outdated.</p>
           )}
-          <table className="table">
-            <thead>
-              <tr><th>Metric</th><th>Current</th><th>Ideal</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.label}>
-                  <td><span className="flex items-center gap-3"><Icon name={r.icon} size={20} className="text-on-surface-variant" />{r.label}</span></td>
-                  <td><Current value={r.value} unit={r.unit} min={r.range[0]} max={r.range[1]} /></td>
-                  <td className="text-on-surface-variant">{hasIdeal ? r.ideal : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {rows.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-5 py-8 text-center text-on-surface-variant">
+              <Icon name="sensors_off" size={40} />
+              <p className="text-body-lg text-on-surface">This zone isn't monitored</p>
+              <p className="text-body-md">Its sensor node has no sensors ticked. Controls and schedules still work.</p>
+              {isOwner && <Link to={`/devices/${zone.deviceId}`} className="btn-text">Device settings</Link>}
+            </div>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr><th>Metric</th><th>Current</th><th>Ideal</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.label}>
+                    <td><span className="flex items-center gap-3"><Icon name={r.icon} size={20} className="text-on-surface-variant" />{r.label}</span></td>
+                    <td><Current value={r.value} unit={r.unit} min={r.range[0]} max={r.range[1]} reported={!!zone.latestTimestamp} /></td>
+                    <td className="text-on-surface-variant">{hasIdeal ? r.ideal : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {rows.length > 0 && notMeasured && (
+            <p className="flex items-center gap-2 text-body-sm text-on-surface-variant px-5 py-3 border-t border-outline-variant">
+              <Icon name="info" size={18} />{notMeasured}
+              {isOwner && <> · <Link to={`/devices/${zone.deviceId}`} className="text-primary hover:underline">Device settings</Link></>}
+            </p>
+          )}
           {lastUpdated && <p className="text-body-sm text-on-surface-variant px-5 py-3 border-t border-outline-variant">Last updated {lastUpdated}</p>}
         </section>
 

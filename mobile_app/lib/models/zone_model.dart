@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../utils/modules.dart';
+
 class Zone {
   final String id;
   final String userId;
@@ -18,6 +20,19 @@ class Zone {
   final DateTime? createdAt;
   final bool hasFertilizer;
   final bool hasLight;
+  final bool hasIrrigation;
+  /// The sensors its node has fitted (copied from the device; utils/modules.dart).
+  final Sensors sensors;
+
+  /// Fitted parts by their zone field name (FittedModule.zoneKey).
+  Map<String, bool> get fitted => {
+        'hasIrrigation': hasIrrigation,
+        'hasFertilizer': hasFertilizer,
+        'hasLight': hasLight,
+        'hasMoistureSensor': sensors.moisture,
+        'hasClimateSensor': sensors.climate,
+        'hasLightSensor': sensors.light,
+      };
   final bool? deviceOnline;
   // Owner + the users the owner added (written by the server); { uid: email } for display.
   final List<String> memberIds;
@@ -49,6 +64,8 @@ class Zone {
     this.createdAt,
     this.hasFertilizer = false,
     this.hasLight = false,
+    this.hasIrrigation = true,
+    this.sensors = allSensors,
     this.deviceOnline,
     this.visualStatus,
     this.visualSummary,
@@ -111,6 +128,8 @@ class Zone {
       createdAt: createdAt,
       hasFertilizer: map['hasFertilizer'] as bool? ?? false,
       hasLight: map['hasLight'] as bool? ?? false,
+      hasIrrigation: map['hasIrrigation'] as bool? ?? true,
+      sensors: sensorsOf(map),
       deviceOnline: map['deviceOnline'] as bool?,
       visualStatus: map['visualStatus'] as String?,
       visualSummary: map['visualSummary'] as String?,
@@ -140,6 +159,10 @@ class Zone {
       'createdAt': createdAt != null ? Timestamp.fromDate(createdAt!) : null,
       'hasFertilizer': hasFertilizer,
       'hasLight': hasLight,
+      'hasIrrigation': hasIrrigation,
+      'hasMoistureSensor': sensors.moisture,
+      'hasClimateSensor': sensors.climate,
+      'hasLightSensor': sensors.light,
     };
   }
 }

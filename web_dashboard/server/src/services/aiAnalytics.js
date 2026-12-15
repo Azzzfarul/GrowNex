@@ -3,6 +3,8 @@
 // suggestion: validateSummary / validatePlan clip and clamp it, and fallbackPlan
 // produces a usable plan with no model at all.
 
+import { sensorsOf } from './modules.js'
+
 // ── small helpers ────────────────────────────────────────────────────────────
 
 function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)) }
@@ -108,9 +110,9 @@ function dominantLightCondition(plants) {
 // ── analytics summary ───────────────────────────────────────────────────────
 
 // Bump when the summary prompt or its output shape changes, so the aiCache entries are regenerated.
-export const SUMMARY_V = 2
+export const SUMMARY_V = 3
 
-// automation: { current: automationConfig|null, hasLight, hasFert, zoneType }
+// automation: { current: automationConfig|null, hasLight, hasFert, hasWater, sensors, zoneType }
 export function buildSummaryMessages(input) {
   const system = [
     'You are a plant-care assistant for an IoT grow system.',
@@ -133,7 +135,8 @@ export function buildSummaryMessages(input) {
     '}',
     'A "fix" may only change these automation fields, and only when the zone can do it:',
     '  autoWateringEnabled (boolean), wateringThreshold (soil moisture %, irrigation fires below it),',
-    '  wateringSchedule ("HH:MM" every day, or "DDD HH:MM" on that weekday only), wateringDuration (seconds, 60-900),',
+    '  wateringSchedule ("HH:MM" every day, or "DDD HH:MM" on that weekday only), wateringDuration (seconds, 60-900)',
+    '    -- the schedule and duration only if hasIrrigationModule; without it the threshold only reminds the grower to water by hand,',
     '  autoLightingEnabled, lightingSchedule ("HH:MM–HH:MM" list)    -- only if hasLightingModule,',
     '  autoFertilizingEnabled, fertilizingSchedule ("DDD HH:MM" list), fertilizingDuration (seconds, 60-900) -- only if hasFertilizerModule.',
     'Include only the fields you change; a list replaces the current list, so repeat the times to keep.',
@@ -141,6 +144,8 @@ export function buildSummaryMessages(input) {
     'module. Temperature and humidity have no actuator: set "fix" to null and give exact steps instead',
     '(e.g. "Move the zone out of direct sun between 12:00 and 15:00"). When "fix" is set, "steps" may be empty.',
     "Never water between 20:00 and 05:00. Base every statement on the numbers provided; never invent readings.",
+    'A sensor that is not fitted (automation.sensorsFitted false) has no data: write "Not measured in this zone." for its',
+    'metric (temperature and humidity share the climate sensor) and give no advice about it.',
     'Use plain language a hobby grower understands.',
   ].join('\n')
 
@@ -157,6 +162,8 @@ export function buildSummaryMessages(input) {
     automation: {
       hasLightingModule: !!a.hasLight,
       hasFertilizerModule: !!a.hasFert,
+      hasIrrigationModule: a.hasWater !== false,
+      sensorsFitted: a.sensors ?? sensorsOf({}),
       current: a.current ? pickFixFields(a.current) : null,
     },
     ruleBasedDraft: input.ruleResults ?? null,  // our deterministic text — refine it, don't just echo
@@ -213,7 +220,7 @@ export function validateFix(fix, { current, ...ctx }) {
   return Object.keys(changes).length ? changes : null
 }
 
-// ctx (for fixes): { current, hasLight, hasFert, plants, zoneType }; without it every fix is dropped.
+// ctx (for fixes): { current, hasLight, hasFert, hasWater, sensors, plants, zoneType }; without it every fix is dropped.
 export function validateSummary(obj, ctx = null) {
   const summaries = {
     overview:    str(obj?.overview, 400),
@@ -262,13 +269,17 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
     '  "rationale": [ { "field": string, "text": string } ]  // one short reason per field you set',
     '}',
     "Set the watering threshold a few points below the plants' lowest preferred minimum moisture.",
+    'Without an irrigation module (hasIrrigationModule false) leave wateringSchedule empty: the threshold then only',
+    'reminds the grower to water by hand. Without a soil moisture sensor (sensorsFitted.moisture false) the threshold',
+    'does nothing, so water on a schedule only.',
     'Only enable lighting or fertilizing when the matching module is present.',
     "All times are 24-hour, in the grower's local time.",
     'Watering: the threshold already handles dry soil, so scheduled times are top-ups. Use one early-morning',
     'time (05:00-08:00); add a late-afternoon one (16:00-18:00) only for thirsty plants (high preferred',
     'moisture) or hot, dry readings. Never water between 20:00 and 05:00, and in outdoor zones not between',
     '10:00 and 16:00. Space times at least 4 hours apart. For drought-tolerant plants (every preferred',
-    'moisture max 40 or less, e.g. cacti and succulents) leave wateringSchedule empty: the threshold waters them.',
+    'moisture max 40 or less, e.g. cacti and succulents) leave wateringSchedule empty: the threshold waters them;',
+    'with no soil moisture sensor give them one weekly entry instead, e.g. ["SUN 07:00"].',
     'Plants that want water only every few days (moderate preferred moisture) get weekday entries instead of an',
     'every-day time, e.g. ["MON 07:00", "THU 07:00"]; keep the current entries when they already suit the plants.',
     'Lighting: the grow light supplements daylight. Use one window lasting targetLightHours (8 h for low,',
@@ -292,6 +303,8 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
     targetLightHours: LIGHT_HOURS[dominantLightCondition(plants)] ?? 11,
     hasLightingModule: !!device.hasLightingModule,
     hasFertilizerModule: !!device.hasFertilizerModule,
+    hasIrrigationModule: device.hasIrrigationModule !== false,
+    sensorsFitted: device.sensors ?? sensorsOf({}),
     latest: latest ?? null,
     currentConfig: current ?? null,
   })
@@ -300,14 +313,19 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
 }
 
 // Deterministic plan — always valid. Used when AI is disabled or its output fails validation.
-export function fallbackPlan(plants, { hasLight, hasFert }) {
+// hasWater / sensors (sensorsOf) default to a board with everything fitted.
+export function fallbackPlan(plants, { hasLight, hasFert, hasWater = true, sensors = sensorsOf({}) }) {
   const mins = plants.map(p => p.preferredMoistureMin).filter(v => v != null)
   const threshold = mins.length ? clamp(Math.round(avg(mins) - 5), 15, 75) : 35
   const thirsty = mins.length > 0 && avg(mins) >= 60   // e.g. ferns, basil: add an afternoon top-up
+  // Drought-tolerant plants are watered by the threshold; with no probe to see dry soil, once a week.
+  const wateringSchedule = !hasWater ? []
+    : droughtTolerant(plants) ? (sensors.moisture ? [] : ['SUN 07:00'])
+    : thirsty ? ['07:00', '17:00'] : ['07:00']
   return {
-    autoWateringEnabled: true,
+    autoWateringEnabled: sensors.moisture || wateringSchedule.length > 0,
     wateringThreshold: threshold,
-    wateringSchedule: droughtTolerant(plants) ? [] : thirsty ? ['07:00', '17:00'] : ['07:00'],
+    wateringSchedule,
     wateringDuration: 300,
     autoLightingEnabled: hasLight,
     lightingSchedule: hasLight ? [lightScheduleFor(dominantLightCondition(plants)) || '07:00–18:00'] : [],
@@ -318,7 +336,7 @@ export function fallbackPlan(plants, { hasLight, hasFert }) {
 }
 
 // Sanitizes model output into a safe plan. The bounds here win over anything the model says.
-export function validatePlan(obj, { hasLight, hasFert, plants, zoneType }) {
+export function validatePlan(obj, { hasLight, hasFert, hasWater = true, sensors = sensorsOf({}), plants, zoneType }) {
   const p = obj?.plan
   if (!p || typeof p !== 'object') throw new Error('AI plan missing "plan" object')
 
@@ -339,8 +357,12 @@ export function validatePlan(obj, { hasLight, hasFert, plants, zoneType }) {
   fertilizingDuration = fertilizingDuration != null ? clamp(Math.round(fertilizingDuration), 60, 900) : null
 
   // Lists (a single string is accepted too); safe defaults when a module exists but nothing valid came back.
-  const wateringSchedule = droughtTolerant(plants) ? []
+  // No pump: nothing to schedule. Drought-tolerant plants: the threshold waters them when a probe can see
+  // the soil; with no probe, once a week (the model's first weekday entry, else fallbackPlan's SUN 07:00).
+  const dry = droughtTolerant(plants)
+  let wateringSchedule = !hasWater || (dry && sensors.moisture) ? []
     : cleanSchedule(p.wateringSchedule, 'water', wateringDuration, t => goodWateringTime(t, zoneType))
+  if (hasWater && dry && !sensors.moisture) wateringSchedule = [wateringSchedule.find(v => /^[A-Z]{3} /.test(v)) ?? 'SUN 07:00']
   // A light plan far from the plants' needs (more than 2 h off) falls back to the standard window.
   const condition = dominantLightCondition(plants)
   let lightingSchedule = cleanSchedule(p.lightingSchedule, 'light')
@@ -349,7 +371,9 @@ export function validatePlan(obj, { hasLight, hasFert, plants, zoneType }) {
   let fertilizingSchedule = cleanSchedule(p.fertilizingSchedule, 'fert', fertilizingDuration ?? 600)
   if (hasFert && !fertilizingSchedule.length) fertilizingSchedule = ['MON 06:00']
 
-  const autoWateringEnabled     = !!p.autoWateringEnabled && wateringThreshold != null
+  // Watering runs on the threshold (or, with no pump, reminds by it), or with no probe on the schedule alone.
+  const autoWateringEnabled     = !!p.autoWateringEnabled &&
+    (sensors.moisture ? wateringThreshold != null : wateringSchedule.length > 0)
   const autoLightingEnabled     = !!p.autoLightingEnabled && hasLight && lightingSchedule.length > 0
   const autoFertilizingEnabled  = !!p.autoFertilizingEnabled && hasFert && fertilizingSchedule.length > 0
 

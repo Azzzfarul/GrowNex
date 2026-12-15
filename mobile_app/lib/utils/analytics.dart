@@ -451,6 +451,13 @@ List<double?> moistureBucketSeries(
   final ranked =
       [temperature, humidity, moisture].where((r) => r.level != 'none').toList()
         ..sort((a, b) => rank[b.level]!.compareTo(rank[a.level]!));
+  final fitted = selectedZone.sensors;
+  if (selectedZone.deviceId != null && !fitted.climate && !fitted.moisture) {
+    return (
+      level: 'none',
+      text: "This zone's sensor node has no soil or temperature/humidity sensor, so its conditions aren't judged.",
+    );
+  }
   if (ranked.isEmpty) {
     final hasPrefs = plants.any(
       (p) =>
@@ -469,11 +476,9 @@ List<double?> moistureBucketSeries(
           );
   }
   if (ranked.first.level == 'ok') {
-    return (
-      level: 'ok',
-      text:
-          'Stable and within the ideal range across temperature, humidity and soil moisture.',
-    );
+    final names = [if (fitted.climate) 'temperature', if (fitted.climate) 'humidity', if (fitted.moisture) 'soil moisture'];
+    final list = names.length > 1 ? '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}' : names.join();
+    return (level: 'ok', text: 'Stable and within the ideal range across $list.');
   }
   return ranked.first;
 }
