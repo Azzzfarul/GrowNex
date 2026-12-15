@@ -1,18 +1,18 @@
-# Graph Report - grownex  (2026-12-02)
+# Graph Report - grownex  (2026-12-14)
 
 ## Corpus Check
-- 197 files · ~126,549 words
+- 197 files · ~128,047 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 71 file(s) not represented in the graph (top: (none) 17, .xcconfig 8, .xml 7)
 - WARNING: 71 of 280 files seen (25%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
-- 2403 nodes · 4201 edges · 136 communities (116 shown, 20 thin omitted)
+- 2415 nodes · 4227 edges · 137 communities (117 shown, 20 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 130 edges (avg confidence: 0.91)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c6e7159b`
+- Built from commit: `f5b636aa`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -50,8 +50,8 @@
 - win32_window.cpp
 - Mobile Device Service
 - Mobile Plant Model
-- server/package.json
-- package:firebase_auth/firebase_auth.dart
+- firebase-admin
+- dashboard_screen.dart
 - Mobile Devices Screen
 - useAuth
 - Mobile Edit Profile
@@ -65,7 +65,7 @@
 - Mobile Photo Service
 - Mobile Add Zone Screen
 - Docker Compose Setup
-- Dialog
+- firebase.js
 - Simulator Package Config
 - login_screen.dart
 - Mobile Automation Config Model
@@ -81,7 +81,7 @@
 - AutomationTab
 - Win32 Window Content
 - One "hero" soil sensor per zone, unlimited plants
-- unit.test.js
+- validatePlan
 - FlutterWindow
 - Flutter Web Manifest
 - aiVision.js
@@ -90,7 +90,7 @@
 - GrowNex
 - logic_test.dart
 - Win32 WndProc Handling
-- Actuators and automation (`mqttBridge.js`)
+- ZoneDetailPage.jsx
 - ai.js
 - auth_text_field.dart
 - firebase_options.dart
@@ -100,7 +100,7 @@
 - diagnosis_service.dart
 - Sim Camera Morning Frame
 - Sim Camera Night Frame
-- firebase-admin
+- useAuth
 - device_simulator/README.md
 - Sim Camera Midday Frame
 - Sim Camera Evening Frame
@@ -109,7 +109,7 @@
 - Mobile API Config
 - main.dart
 - README.md
-- PlantsTab.jsx
+- PlantDiagnosisCard.jsx
 - Test scenarios
 - Setup
 - schedules.js
@@ -118,41 +118,42 @@
 - CLAUDE.md
 - Plant health image diagnosis: design
 - Vision evaluation
-- cameraSnapshots.js
+- aiClient.js
 - zoneVisualCheck.js
-- notifications.js
+- device_model.dart
 - Labelling guide
 - zones/{zoneId} collection
 - status_label.dart
-- ai_quota_note.dart
+- plant_screen.dart
 - aiPlant.js
 - contract.test.js
 - plant_diagnosis.dart
 - automation_fix.dart
-- scripts
-- plantHealth
+- StatelessWidget
+- buildChartData
 - app_bottom_nav.dart
-- pullSnapshots.js
+- ../models/plant_model.dart
 - AI features (routes/ai.js)
 - .MessageHandler
-- seed.js
+- validateDiagnosis
 - zoneFit.js
 - Review Focus
 - Design.md
-- firebase.js
+- plantHealth
 - FlutterWindow::OnCreate
 - AddPlantScreen
+- MembersCard
 
 ## God Nodes (most connected - your core abstractions)
 1. `Icon()` - 66 edges
 2. `AnalyticsPage()` - 46 edges
 3. `useAuth()` - 35 edges
-4. `TextField()` - 28 edges
-5. `Win32Window` - 27 edges
-6. `react` - 27 edges
+4. `Win32Window` - 27 edges
+5. `react` - 27 edges
+6. `TextField()` - 26 edges
 7. `Dialog()` - 23 edges
 8. `AddPlantModal()` - 20 edges
-9. `AutomationTab()` - 20 edges
+9. `AutomationTab()` - 19 edges
 10. `PlantDetailModal()` - 19 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -162,9 +163,9 @@
   docs/superpowers/plans/2026-11-16-plant-image-diagnosis.md → web_dashboard/client/src/lib/photoUpload.js
 - `Evaluation` --references--> `downscaleToJpeg()`  [INFERRED]
   docs/superpowers/specs/2026-11-16-plant-image-diagnosis-design.md → web_dashboard/client/src/lib/photoUpload.js
-- `AI features (`server/src/routes/ai.js`)` --references--> `validateSummary()`  [INFERRED]
-  CLAUDE.md → web_dashboard/server/src/services/aiAnalytics.js
 - `Actuators and automation (`mqttBridge.js`)` --references--> `validatePlan()`  [INFERRED]
+  CLAUDE.md → web_dashboard/server/src/services/aiAnalytics.js
+- `MQTT contract (firmware ↔ bridge)` --references--> `validatePlan()`  [INFERRED]
   CLAUDE.md → web_dashboard/server/src/services/aiAnalytics.js
 
 ## Import Cycles
@@ -177,27 +178,27 @@
 - **Speakers of the shared MQTT contract** — claude_mqtt_contract, claude_firmware_esp32_node, claude_firmware_cam_esp32_cam, claude_device_simulator, claude_mqttbridge [EXTRACTED 1.00]
 - **Actuator command delivery and safety net** — claude_intent_vs_confirmed, claude_reconcilecommands, claude_expectconfirmation, claude_pump_safety_limit, claude_failsafe, claude_topic_actuators_command, claude_topic_actuators_state, claude_in_memory_timers [INFERRED 0.85]
 
-## Communities (136 total, 20 thin omitted)
+## Communities (137 total, 20 thin omitted)
 
 ### Community 0 - "profile_screen.dart"
 Cohesion: 0.09
 Nodes (18): _AiUsageCard, _AiUsageCardState, createState, _email, _features, icon, initState, _loadingProfile (+10 more)
 
 ### Community 1 - "mqttBridge.js"
-Cohesion: 0.07
-Nodes (34): ACTUATOR_LABEL, actuatorCache, actuatorQueues, ACTUATORS, ALL_OFF, automationConfigs, BROKER_PORT, cancelCronJobs() (+26 more)
+Cohesion: 0.05
+Nodes (74): Actuators and automation (`mqttBridge.js`), Task 2: Server (bridge, AI prompt, seed, sandbox), loadOwnedZone(), bucket, db, pruneStatsDaily(), pruneZoneSnapshots(), runDailySummary() (+66 more)
 
 ### Community 2 - "AnalyticsPage.jsx"
 Cohesion: 0.16
-Nodes (21): avg(), avgPref(), generateInsights(), metricStats(), scoreColor(), Advice(), ADVICE_TONE, AdviceCard() (+13 more)
+Nodes (23): aiFallbackMessage(), avg(), avgPref(), generateInsights(), metricStats(), Advice(), ADVICE_TONE, AdviceCard() (+15 more)
 
 ### Community 3 - "Mobile Analytics Utils"
 Cohesion: 0.03
 Nodes (66): above, avgPref, b, below, buckets, buildOverviewSummary, checked, compliancePercent (+58 more)
 
 ### Community 4 - "simulator.js"
-Cohesion: 0.12
-Nodes (22): applyRelays(), broker, brokerConfig(), clamp(), clients(), connect(), currentBucket(), fail() (+14 more)
+Cohesion: 0.09
+Nodes (26): applyRelays(), broker, brokerConfig(), clamp(), clients(), connect(), currentBucket(), fail() (+18 more)
 
 ### Community 5 - "Mobile Add Plant Screen"
 Cohesion: 0.04
@@ -209,15 +210,15 @@ Nodes (45): _add, _assign, _assignedDeviceStream, _assignLoading, _availableCame
 
 ### Community 7 - "Mobile Analytics Screen"
 Cohesion: 0.04
-Nodes (59): advice, _AdviceTile, _ai, _aiError, _aiLoading, _aiPayload, _applied, build (+51 more)
+Nodes (50): advice, _ai, _aiError, _aiLoading, _aiPayload, AnalyticsScreen, _AnalyticsScreenState, _applied (+42 more)
 
 ### Community 8 - "Apple Platform Runners"
 Cohesion: 0.05
 Nodes (20): cloud_firestore, Cocoa, file_selector_macos, firebase_auth, firebase_core, firebase_messaging, firebase_storage, Flutter (+12 more)
 
 ### Community 9 - "add_device_screen.dart"
-Cohesion: 0.05
-Nodes (41): assignedZoneId, Device, deviceName, deviceType, fertilizerActive, fromDocument, fromMap, hasFertilizerModule (+33 more)
+Cohesion: 0.09
+Nodes (23): AddDeviceScreen, _AddDeviceScreenState, build, _buildFoundCard, _buildManualEntry, _buildNearbyDevices, _buildNearbyTile, _claim (+15 more)
 
 ### Community 10 - "ESP32 Firmware (Node + Cam)"
 Cohesion: 0.08
@@ -225,7 +226,7 @@ Nodes (31): MQTT contract (firmware ↔ bridge), captureAndPublish(), captureFra
 
 ### Community 11 - "Mobile Automation Tab"
 Cohesion: 0.03
-Nodes (56): _aiLoading, _aiPlan, _applyAiPlan, _autoFertilizer, _autoLight, _autoWater, build, _buildActionCard (+48 more)
+Nodes (58): _aiLoading, _aiPlan, _applyAiPlan, _autoFertilizer, _autoLight, _autoWater, build, _buildActionCard (+50 more)
 
 ### Community 12 - "Mobile Plant Detail"
 Cohesion: 0.05
@@ -233,15 +234,15 @@ Nodes (36): build, _buildConditionCard, _buildField, _buildNotesField, _buildPho
 
 ### Community 13 - "Web Client Deps & Tailwind"
 Cohesion: 0.07
-Nodes (34): autoprefixer, postcss, react-dom, recharts, tailwindcss, @types/react, @types/react-dom, vite (+26 more)
+Nodes (33): autoprefixer, postcss, recharts, tailwindcss, @types/react, @types/react-dom, vite, @vitejs/plugin-react (+25 more)
 
 ### Community 14 - "schedules.dart"
-Cohesion: 0.12
-Nodes (15): b, _canonical, _clashes, _days, formatError, _formats, _minutes, others (+7 more)
+Cohesion: 0.10
+Nodes (20): b, c, _canonical, _clashes, formatError, _formats, _minutes, next (+12 more)
 
 ### Community 15 - "visionEval.js"
-Cohesion: 0.20
-Nodes (12): calibration(), cohenKappa(), scoreRows(), wilson(), accuracy(), agreement(), fail(), pct() (+4 more)
+Cohesion: 0.26
+Nodes (9): calibration(), cohenKappa(), scoreRows(), wilson(), accuracy(), agreement(), fail(), pct() (+1 more)
 
 ### Community 16 - "Linux Flutter Runner"
 Cohesion: 0.08
@@ -260,8 +261,8 @@ Cohesion: 0.12
 Nodes (10): _deleteToken, _deleting, init, _messaging, _pendingDeleteKey, PushService, _register, _save (+2 more)
 
 ### Community 20 - "aiAnalytics.js"
-Cohesion: 0.16
-Nodes (23): AI features (`server/src/routes/ai.js`), avg(), canonical(), clamp(), cleanSchedule(), COMPANION, DAYS, dominantLightCondition() (+15 more)
+Cohesion: 0.18
+Nodes (17): canonical(), cleanSchedule(), COMPANION, DAYS, FIX_FIELDS, goodWateringTime(), LIGHT_HOURS, lightRanges() (+9 more)
 
 ### Community 21 - "Mobile Zone Model"
 Cohesion: 0.07
@@ -280,8 +281,8 @@ Cohesion: 0.07
 Nodes (22): _admin, adminCount, adminCountWhere, _adminDocs, adminExists, button, deviceId, end (+14 more)
 
 ### Community 25 - "plants_tab.dart"
-Cohesion: 0.09
-Nodes (19): Zone, _badge, build, createState, initState, onTap, _plantsStream, _sensorInfo (+11 more)
+Cohesion: 0.06
+Nodes (25): Zone, _badge, build, createState, initState, onTap, _plantsStream, _sensorInfo (+17 more)
 
 ### Community 26 - "Mobile AI Summary Service"
 Cohesion: 0.05
@@ -292,8 +293,8 @@ Cohesion: 0.19
 Nodes (4): wWinMain(), CreateAndAttachConsole(), GetCommandLineArguments(), Utf8FromUtf16()
 
 ### Community 28 - "Mobile Device Detail"
-Cohesion: 0.09
-Nodes (21): build, _buildField, _buildInfoRow, _buildModuleToggle, _buildSection, _confirmDelete, createState, _deleting (+13 more)
+Cohesion: 0.10
+Nodes (19): build, _buildField, _buildInfoRow, _buildModuleToggle, _buildSection, _confirmDelete, createState, _deleting (+11 more)
 
 ### Community 29 - "Mobile Auth Service"
 Cohesion: 0.10
@@ -311,49 +312,49 @@ Nodes (20): assignDeviceToZone, claimDevice, deleteDevice, DeviceClaimException,
 Cohesion: 0.10
 Nodes (20): createdAt, fromDocument, fromMap, id, _n, notes, photoUrl, Plant (+12 more)
 
-### Community 33 - "server/package.json"
-Cohesion: 0.12
-Nodes (21): cors, node-cron, openai, sharp, dependencies, cors@^2.8.5, express@^4.19.2, firebase@^12.14.0 (+13 more)
-
-### Community 34 - "package:firebase_auth/firebase_auth.dart"
+### Community 33 - "firebase-admin"
 Cohesion: 0.06
-Nodes (23): _buildEmptyState, _buildSummaryCard, _contentPadding, createState, _filter, initState, _zonesStream, build (+15 more)
+Nodes (42): cors, dotenv, express, firebase-admin, node-cron, openai, sharp, labels (+34 more)
+
+### Community 34 - "dashboard_screen.dart"
+Cohesion: 0.11
+Nodes (13): _buildEmptyState, _buildSummaryCard, _contentPadding, createState, DashboardScreen, _DashboardScreenState, _filter, initState (+5 more)
 
 ### Community 35 - "Mobile Devices Screen"
-Cohesion: 0.07
-Nodes (23): build, build, _buildDeviceCard, _buildSummaryCard, createState, _devicesStream, initState, _isOnline (+15 more)
+Cohesion: 0.10
+Nodes (16): build, build, _buildDeviceCard, _buildSummaryCard, createState, DevicesScreen, _DevicesScreenState, _devicesStream (+8 more)
 
 ### Community 36 - "useAuth"
-Cohesion: 0.13
-Nodes (28): react, react-router-dom, App(), PrivateRoute(), AuthLayout(), FEATURES, Layout(), nav (+20 more)
+Cohesion: 0.15
+Nodes (26): react, react-router-dom, AuthLayout(), FEATURES, Dialog(), Sheet(), useEscape(), useModalFocus() (+18 more)
 
 ### Community 37 - "Mobile Edit Profile"
 Cohesion: 0.12
 Nodes (17): build, _confirmPwCtrl, createState, _currentPwCtrl, dispose, EditProfileScreen, _EditProfileScreenState, _emailDisplay (+9 more)
 
 ### Community 38 - "Mobile Plant Health"
-Cohesion: 0.07
-Nodes (24): createPlantWithId, deletePlant, _firestore, getPlantsByZone, newPlantRef, PlantService, updatePlant, watchPlantsByZone (+16 more)
+Cohesion: 0.12
+Nodes (16): _compliancePercent, defs, dist, MetricHealth, _metricNowScore, metrics, parts, plantHealth (+8 more)
 
 ### Community 39 - "OverviewTab.jsx"
-Cohesion: 0.13
-Nodes (18): AddZoneDialog(), finish(), handleSubmit(), removeZonePhoto(), uploadZonePhoto(), addZoneMember(), call(), removeZoneMember() (+10 more)
+Cohesion: 0.18
+Nodes (12): AddZoneDialog(), finish(), handleSubmit(), removeZonePhoto(), uploadZonePhoto(), AssignRow(), CameraCard(), LinkedDevice() (+4 more)
 
 ### Community 40 - "PlantsTab.jsx"
-Cohesion: 0.17
-Nodes (20): AI_SUMMARY_KINDS, aiFallbackMessage(), fetchAiSummary(), fetchAutomationPlan(), fetchPlantProfile(), identifyPlant(), postJson(), noteAiRemaining() (+12 more)
+Cohesion: 0.14
+Nodes (25): AI_SUMMARY_KINDS, fetchAiSummary(), fetchAutomationPlan(), fetchPlantProfile(), identifyPlant(), postJson(), noteAiRemaining(), removePlantPhoto() (+17 more)
 
 ### Community 41 - "lib.test.js"
 Cohesion: 0.18
-Nodes (14): formatMetricStats(), zoneBucket(), FIX_LABELS, fixRows(), fixUpdate(), fixValue(), norm(), settingsChanged() (+6 more)
+Nodes (14): zoneBucket(), FIX_LABELS, fixRows(), fixUpdate(), fixValue(), norm(), settingsChanged(), CONDITIONS (+6 more)
 
 ### Community 42 - "ProfilePage.jsx"
-Cohesion: 0.11
-Nodes (20): AiQuotaNote(), Switch(), aiLeft(), aiResetTime(), refreshAiUsage(), subscribers, useAiUsage(), AI_FEATURES (+12 more)
+Cohesion: 0.24
+Nodes (12): AiQuotaNote(), aiLeft(), aiResetTime(), refreshAiUsage(), subscribers, useAiUsage(), AI_FEATURES, AiUsageCard() (+4 more)
 
 ### Community 43 - "root_screen.dart"
-Cohesion: 0.12
-Nodes (8): createState, _onTabSelected, RootScreen, _RootScreenState, routeName, _screens, _selectedIndex, _titles
+Cohesion: 0.09
+Nodes (11): createState, _onTabSelected, RootScreen, _RootScreenState, routeName, _screens, _selectedIndex, _titles (+3 more)
 
 ### Community 44 - "Mobile Zone Detail Screen"
 Cohesion: 0.12
@@ -371,9 +372,9 @@ Nodes (13): AddZoneScreen, _AddZoneScreenState, build, _buildPhotoPicker, create
 Cohesion: 0.12
 Nodes (17): build, depends_on, logging, ports, restart, options, name, max-file (+9 more)
 
-### Community 48 - "Dialog"
-Cohesion: 0.17
-Nodes (17): Dialog(), Sheet(), useEscape(), useModalFocus(), WIDTH, fourHourBucketId(), uploadZoneSnapshot(), AddDeviceModal() (+9 more)
+### Community 48 - "firebase.js"
+Cohesion: 0.19
+Nodes (15): Clients, analytics, app, firebaseConfig, storage, downscaleToJpeg(), fourHourBucketId(), uploadZoneSnapshot() (+7 more)
 
 ### Community 49 - "Simulator Package Config"
 Cohesion: 0.13
@@ -381,7 +382,7 @@ Nodes (16): dependencies, mqtt@^5.15.1, description, devDependencies, aedes@^1.2
 
 ### Community 50 - "login_screen.dart"
 Cohesion: 0.12
-Nodes (13): _authService, build, createState, dispose, _emailController, _formKey, _isLoading, _login (+5 more)
+Nodes (12): _authService, build, createState, dispose, _emailController, _formKey, _isLoading, _login (+4 more)
 
 ### Community 51 - "Mobile Automation Config Model"
 Cohesion: 0.12
@@ -392,28 +393,28 @@ Cohesion: 0.15
 Nodes (11): fromDocument, fromMap, humidity, id, lightLevel, moisture, _n, plantId (+3 more)
 
 ### Community 53 - "Icon"
-Cohesion: 0.12
-Nodes (32): PageHeader(), NotificationBell(), SEVERITY, TYPE_ICON, EmptyState(), Icon(), Loading(), Spinner() (+24 more)
+Cohesion: 0.13
+Nodes (24): PageHeader(), NotificationBell(), SEVERITY, TYPE_ICON, StatusLabel(), tone(), db, formatRelative() (+16 more)
 
 ### Community 54 - "Point"
 Cohesion: 0.14
 Nodes (8): Scale(), Point, x, y, Size, height, width, Win32Window::Win32Window()
 
 ### Community 55 - "Mobile Zone Service"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (12): createZoneWithId, deleteZone, _firestore, getStats, getZone, newZoneRef, updateZoneCamera, updateZoneDevice (+4 more)
 
 ### Community 56 - "register_screen.dart"
 Cohesion: 0.12
-Nodes (13): _authService, build, _confirmController, createState, dispose, _emailController, _formKey, _isLoading (+5 more)
+Nodes (14): _authService, build, _confirmController, createState, dispose, _emailController, _formKey, _isLoading (+6 more)
 
 ### Community 57 - "Mobile Notification Model"
 Cohesion: 0.14
 Nodes (12): AppNotification, createdAt, fromDocument, id, isRead, message, severity, title (+4 more)
 
 ### Community 59 - "State"
-Cohesion: 0.16
-Nodes (16): AnalyticsScreen, _AnalyticsScreenState, RegisterScreen, _RegisterScreenState, DashboardScreen, _DashboardScreenState, DevicesScreen, _DevicesScreenState (+8 more)
+Cohesion: 0.10
+Nodes (23): LoginScreen, _LoginScreenState, DeviceDetailScreen, _DeviceDetailScreenState, PlantDetailScreen, _PlantDetailScreenState, ZoneSummaryCard, _ZoneSummaryCardState (+15 more)
 
 ### Community 60 - "Desktop CMake Build"
 Cohesion: 0.24
@@ -427,9 +428,9 @@ Nodes (6): Win32Window::Destroy(), Win32Window::GetClientArea(), Win32Window, ch
 Cohesion: 0.22
 Nodes (8): Anti-goals, Approaches, Design, Goals, Intent, Left to the builder, Non-goals, One "hero" soil sensor per zone, unlimited plants
 
-### Community 64 - "unit.test.js"
-Cohesion: 0.23
-Nodes (8): empty(), validateFix(), validateSummary(), identifyPlant(), isPlantPhoto(), parsePlantNetResults(), meta, plants
+### Community 64 - "validatePlan"
+Cohesion: 0.26
+Nodes (12): AI features (`server/src/routes/ai.js`), avg(), clamp(), dominantLightCondition(), droughtTolerant(), empty(), fallbackPlan(), lightScheduleFor() (+4 more)
 
 ### Community 65 - "FlutterWindow"
 Cohesion: 0.20
@@ -441,7 +442,7 @@ Nodes (10): background_color, description, display, icons, name, orientation, pr
 
 ### Community 67 - "aiVision.js"
 Cohesion: 0.16
-Nodes (22): Task 1: Vision module (prompts, validators, image calls), Task 3: Evaluation scripts and protocol files, Output contract, Tests, ALIASES, ask(), buildDiagnosisMessages(), buildZoneCheckMessages() (+14 more)
+Nodes (12): ALIASES, buildDiagnosisMessages(), buildZoneCheckMessages(), CONDITION_DEFS, CONDITIONS, contextText(), MAX_IMAGE_BYTES, NO_SEVERITY (+4 more)
 
 ### Community 69 - "mqttBridge.js (sole MQTT speaker)"
 Cohesion: 0.21
@@ -455,13 +456,13 @@ Nodes (18): 1.1 Configure environment, 1.2 Install dependencies, 1.3 Start both 
 Cohesion: 0.12
 Nodes (7): main, moreTests, now, plant, reading, today, zone
 
-### Community 73 - "Actuators and automation (`mqttBridge.js`)"
-Cohesion: 0.23
-Nodes (19): Actuators and automation (`mqttBridge.js`), Task 2: Server (bridge, AI prompt, seed, sandbox), applyActuator(), enqueue(), expectConfirmation(), getOrCreateDevice(), handleActuatorState(), handleCameraImage() (+11 more)
+### Community 73 - "ZoneDetailPage.jsx"
+Cohesion: 0.12
+Nodes (20): EmptyState(), Loading(), Spinner(), Switch(), deleteFile(), removePlantPhotoFile(), DeviceDetailPage(), Fact() (+12 more)
 
 ### Community 74 - "ai.js"
-Cohesion: 0.16
-Nodes (8): TTL_MS, buildPlanMessages(), buildSummaryMessages(), pickFixFields(), SUMMARY_V, AI_LIMITS, aiUsage(), reserveAi()
+Cohesion: 0.14
+Nodes (11): TTL_MS, buildPlanMessages(), buildSummaryMessages(), pickFixFields(), buildPlantProfileMessages(), AI_LIMITS, aiUsage(), reserveAi() (+3 more)
 
 ### Community 75 - "auth_text_field.dart"
 Cohesion: 0.20
@@ -495,9 +496,9 @@ Nodes (4): Simulated ESP32-CAM Morning Snapshot, Four Potted Seedlings on Shelf,
 Cohesion: 0.67
 Nodes (4): Four Potted Seedlings on Shelf, Grow Light On at Night (pink/purple overhead bar), Night Grow-Light Camera Frame (simulated ESP32-CAM), GrowNex Simulated ESP32-CAM
 
-### Community 83 - "firebase-admin"
-Cohesion: 0.28
-Nodes (10): express, firebase-admin, app, origins, verifyToken(), router, router, router (+2 more)
+### Community 83 - "useAuth"
+Cohesion: 0.18
+Nodes (16): react-dom, App(), PrivateRoute(), Layout(), nav, Sidebar(), AuthProvider(), useAuth() (+8 more)
 
 ### Community 84 - "device_simulator/README.md"
 Cohesion: 0.24
@@ -523,9 +524,9 @@ Nodes (5): build, initializeApp, main, MyApp, prefs
 Cohesion: 0.23
 Nodes (16): Account deletion (DELETE /api/auth/me + mobile fallback), Android-only mobile Firebase config, CORS CLIENT_ORIGIN allow-list, Transactional device claiming (unclaimed discovery), Shared Firebase project (Auth + Firestore + Storage), mobile_app Flutter app, REST API actually used (auth/register, auth/me, ai/*), Firestore/Storage security rules (+8 more)
 
-### Community 101 - "PlantsTab.jsx"
-Cohesion: 0.13
-Nodes (33): Task 6: Web client, Task 7: Mobile client, DiagnosisList(), PlantDiagnosisCard(), handleDelete(), handleFile(), StatusLabel(), tone() (+25 more)
+### Community 101 - "PlantDiagnosisCard.jsx"
+Cohesion: 0.28
+Nodes (14): Task 6: Web client, Task 7: Mobile client, DiagnosisList(), PlantDiagnosisCard(), handleDelete(), handleFile(), deleteDiagnosis(), deletePlantDiagnoses() (+6 more)
 
 ### Community 102 - "Test scenarios"
 Cohesion: 0.17
@@ -536,40 +537,40 @@ Cohesion: 0.20
 Nodes (10): 1. Firebase config, 2. Install dependencies, 3. Run, Docker, GrowNex Web Dashboard, Local sandbox, Mobile tests, Project structure (+2 more)
 
 ### Community 104 - "schedules.js"
-Cohesion: 0.22
-Nodes (12): canonical(), clashes(), DAYS, FORMATS, minutes(), ranges(), sortKey(), upsertSchedule() (+4 more)
+Cohesion: 0.23
+Nodes (14): canonical(), clashes(), DAYS, FORMATS, minutes(), ranges(), sortKey(), upsertSchedule() (+6 more)
 
 ### Community 105 - "notification_service.dart"
 Cohesion: 0.12
 Nodes (12): AutomationConfigService, _firestore, getConfig, saveConfig, saveFields, _firestore, markAllRead, markRead (+4 more)
 
 ### Community 106 - "analytics.js"
-Cohesion: 0.14
-Nodes (21): Web ↔ mobile parity, Global Constraints, One Hero Soil Sensor, Unlimited Plants: Implementation Plan, Review Focus, Task 3: Web client, Task 4: Mobile app, Task 5: Docs and end-to-end check, buildChartData() (+13 more)
+Cohesion: 0.20
+Nodes (14): Task 4: Mobile app, DAY_LABELS, describeTrend(), formatMetricStats(), formatOutOfRangeDuration(), healthScoreForPlant(), meanOf(), moistureBucketSeries() (+6 more)
 
 ### Community 107 - "CLAUDE.md"
 Cohesion: 0.50
 Nodes (3): Commands, graphify, Overview
 
 ### Community 108 - "Plant health image diagnosis: design"
-Cohesion: 0.10
-Nodes (19): Anti-goals, Approaches, Calls made by Claude, not the user, Clients, Constraints, Data, Docs, Evaluation (+11 more)
+Cohesion: 0.14
+Nodes (13): Anti-goals, Approaches, Calls made by Claude, not the user, Constraints, Data, Docs, Evaluation, Goals (+5 more)
 
 ### Community 109 - "Vision evaluation"
 Cohesion: 0.33
 Nodes (5): Camera vs sensors (`--task agreement`), Data (gitignored, under `eval/data/`), Protocol (fixed before looking at any result), Run order, Vision evaluation
 
-### Community 110 - "cameraSnapshots.js"
-Cohesion: 0.40
-Nodes (4): bucket, db, fourHourBucketId(), saveZoneSnapshot()
+### Community 110 - "aiClient.js"
+Cohesion: 0.21
+Nodes (10): Server, chatJson(), chatJsonRaw(), getClient(), ask(), diagnosePlantImage(), bucket, db (+2 more)
 
 ### Community 111 - "zoneVisualCheck.js"
-Cohesion: 0.26
-Nodes (11): Task 5: Zone check on camera snapshots, Server, aiEnabled(), chatJson(), chatJsonRaw(), getClient(), worseZoneStatus(), applyZoneCheck() (+3 more)
+Cohesion: 0.42
+Nodes (8): Task 5: Zone check on camera snapshots, aiEnabled(), checkZoneImage(), worseZoneStatus(), applyZoneCheck(), checkZoneSnapshot(), db, MIN_CONFIDENCE
 
-### Community 112 - "notifications.js"
-Cohesion: 0.20
-Nodes (15): loadOwnedZone(), bucket, db, pruneStatsDaily(), pruneZoneSnapshots(), runDailySummary(), revertUnconfirmed(), db (+7 more)
+### Community 112 - "device_model.dart"
+Cohesion: 0.10
+Nodes (18): assignedZoneId, Device, deviceName, deviceType, fertilizerActive, fromDocument, fromMap, hasFertilizerModule (+10 more)
 
 ### Community 113 - "Labelling guide"
 Cohesion: 0.40
@@ -583,13 +584,13 @@ Nodes (14): devices/{deviceId} collection, Legacy sensorReadings/ and hourly sta
 Cohesion: 0.20
 Nodes (9): app, build, cs, s, scoreColors, status, statusColors, StatusLabel (+1 more)
 
-### Community 116 - "ai_quota_note.dart"
-Cohesion: 0.25
-Nodes (7): AiQuotaNote, _AiQuotaNoteState, build, createState, initState, kind, prefix
+### Community 116 - "plant_screen.dart"
+Cohesion: 0.17
+Nodes (8): _buildFilterButton, createState, initState, PlantScreen, _PlantScreenState, routeName, _selectedFilter, _zonesStream
 
 ### Community 117 - "aiPlant.js"
-Cohesion: 0.36
-Nodes (6): buildPlantProfileMessages(), clamp(), LIGHT, num(), titleCase(), validatePlantProfile()
+Cohesion: 0.23
+Nodes (7): clamp(), LIGHT, num(), titleCase(), validatePlantProfile(), meta, plants
 
 ### Community 118 - "contract.test.js"
 Cohesion: 0.13
@@ -603,65 +604,69 @@ Nodes (5): conditionLabel, conditionTone, diagnosisConditions, diagnosisError, _
 Cohesion: 0.20
 Nodes (7): field, fixLabels, fixUpdate, fixValue, _norm, _same, settingsChanged
 
-### Community 122 - "scripts"
-Cohesion: 0.40
-Nodes (5): scripts, dev, start, test, test:integration
+### Community 122 - "StatelessWidget"
+Cohesion: 0.17
+Nodes (11): _AdviceTile, _ChartCard, _ComplianceBar, _InsightTile, _MetricCard, _SectionCard, _SummaryLine, _ZoneChip (+3 more)
 
-### Community 123 - "plantHealth"
-Cohesion: 0.23
-Nodes (11): Architecture, Environment gotchas, Firestore data model, Firestore is the integration point, flattenDailyStats(), compliancePercent(), metricNowScore(), plantHealth() (+3 more)
+### Community 123 - "buildChartData"
+Cohesion: 0.15
+Nodes (14): Architecture, Environment gotchas, Firestore data model, Firestore is the integration point, Web ↔ mobile parity, Global Constraints, One Hero Soil Sensor, Unlimited Plants: Implementation Plan, Review Focus (+6 more)
 
 ### Community 124 - "app_bottom_nav.dart"
 Cohesion: 0.33
 Nodes (4): AppBottomNav, build, currentIndex, onTabSelected
 
-### Community 126 - "pullSnapshots.js"
-Cohesion: 0.22
-Nodes (5): map, out, [root, devPerClass = '15'], unmapped, labels
+### Community 126 - "../models/plant_model.dart"
+Cohesion: 0.20
+Nodes (8): createPlantWithId, deletePlant, _firestore, getPlantsByZone, newPlantRef, PlantService, updatePlant, watchPlantsByZone
 
 ### Community 127 - "AI features (routes/ai.js)"
 Cohesion: 0.22
 Nodes (7): AI features (routes/ai.js), aiCache/{today|7days} AI summary cache, aiPlantProfiles/{slug} global cache, Automation schedule string contract (node-cron), automationConfig/{zoneId} collection, OpenRouter via openai SDK (aiClient.js), Sketch: automationConfig/{zoneId}
 
-### Community 129 - "seed.js"
-Cohesion: 0.29
-Nodes (5): dotenv, dotenv@^16.4.5, db, rand(), seed()
+### Community 129 - "validateDiagnosis"
+Cohesion: 0.39
+Nodes (9): Task 1: Vision module (prompts, validators, image calls), Output contract, Tests, confidence(), isJpeg(), pick(), strList(), validateDiagnosis() (+1 more)
 
 ### Community 130 - "zoneFit.js"
-Cohesion: 0.36
-Nodes (7): avgRange(), METRIC_KEYS, overlap(), plantZoneFit(), STARK_METRICS, WEIGHT, zoneFitHint()
+Cohesion: 0.38
+Nodes (6): avgRange(), METRIC_KEYS, overlap(), plantZoneFit(), STARK_METRICS, WEIGHT
 
 ### Community 131 - "Review Focus"
-Cohesion: 0.29
-Nodes (6): Global Constraints, Plant Image Diagnosis Implementation Plan, Review Focus, Task 2: Evaluation metrics, Task 4: Plant diagnosis endpoint, rules, account cascade, Task 8: Documentation
+Cohesion: 0.25
+Nodes (7): Global Constraints, Plant Image Diagnosis Implementation Plan, Review Focus, Task 2: Evaluation metrics, Task 3: Evaluation scripts and protocol files, Task 4: Plant diagnosis endpoint, rules, account cascade, Task 8: Documentation
 
 ### Community 132 - "Design.md"
 Cohesion: 0.40
 Nodes (3): Material Design 3 theming (index.css tokens / theme.dart), Bottom navigation (Dashboard, Plants/Zones, Analytics, Devices, Profile), Nature-inspired green/white card-based style
 
-### Community 133 - "firebase.js"
-Cohesion: 0.40
-Nodes (4): analytics, app, firebaseConfig, storage
+### Community 133 - "plantHealth"
+Cohesion: 0.36
+Nodes (7): scoreBadge(), compliancePercent(), metricNowScore(), plantHealth(), plantHealthSummary(), ConditionCard(), statScoreBadge()
+
+### Community 136 - "MembersCard"
+Cohesion: 0.52
+Nodes (6): addZoneMember(), call(), removeZoneMember(), MembersCard(), add(), remove()
 
 ## Knowledge Gaps
-- **936 isolated node(s):** `spots`, `_db`, `_zones`, `_selectedZoneId`, `_timeRange` (+931 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1376 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **943 isolated node(s):** `deviceId`, `_adminDocs`, `_admin`, `res`, `end` (+938 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1382 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **20 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Architecture` connect `plantHealth` to `Actuators and automation (`mqttBridge.js`)`, `ESP32 Firmware (Node + Cam)`, `CLAUDE.md`, `analytics.js`, `aiAnalytics.js`?**
-  _High betweenness centrality (0.053) - this node is a cross-community bridge._
-- **What connects `spots`, `_db`, `_zones` to the rest of the system?**
-  _936 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `Architecture` connect `buildChartData` to `validatePlan`, `mqttBridge.js`, `ESP32 Firmware (Node + Cam)`, `CLAUDE.md`?**
+  _High betweenness centrality (0.046) - this node is a cross-community bridge._
+- **What connects `deviceId`, `_adminDocs`, `_admin` to the rest of the system?**
+  _943 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `profile_screen.dart` be split into smaller, more focused modules?**
   _Cohesion score 0.09486166007905138 - nodes in this community are weakly interconnected._
-- **Why does `Web ↔ mobile parity` connect `analytics.js` to `Dialog`, `plantHealth`, `useAuth`, `OverviewTab.jsx`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `Web ↔ mobile parity` connect `buildChartData` to `analytics.js`, `useAuth`, `useAuth`, `OverviewTab.jsx`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `mqttBridge.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.07394957983193277 - nodes in this community are weakly interconnected._
-- **Why does `MQTT contract (firmware ↔ bridge)` connect `ESP32 Firmware (Node + Cam)` to `Plant health image diagnosis: design`, `Actuators and automation (`mqttBridge.js`)`, `plantHealth`, `aiAnalytics.js`?**
-  _High betweenness centrality (0.023) - this node is a cross-community bridge._
+  _Cohesion score 0.05427905427905428 - nodes in this community are weakly interconnected._
+- **Why does `Firestore data model` connect `buildChartData` to `mqttBridge.js`, `plantHealth`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._
 - **Should `Mobile Analytics Utils` be split into smaller, more focused modules?**
   _Cohesion score 0.029411764705882353 - nodes in this community are weakly interconnected._

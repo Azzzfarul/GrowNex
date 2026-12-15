@@ -44,7 +44,7 @@ test('memberIdsOf: owner + members, or the owner alone for zones from before sha
 
 // mqttBridge.js calls getFirestore()/getStorage() at import time; nothing connects until used.
 initializeApp({ projectId: 'demo-unit', storageBucket: 'demo-unit.appspot.com' })
-const { dailyCron, lightCron, weeklyCron, computeZoneStatus, keepsPreviousStatus, INCOMPLETE_KEEP_MS } = await import('../src/services/mqttBridge.js')
+const { dailyCron, lightCron, weeklyCron, waterCron, computeZoneStatus, keepsPreviousStatus, INCOMPLETE_KEEP_MS } = await import('../src/services/mqttBridge.js')
 const { deadTokens } = await import('../src/services/notifications.js')
 
 // ── deadTokens: which FCM tokens notify() prunes ─────────────────────────────
@@ -107,13 +107,26 @@ test('validatePlan returns schedule lists, cleaned like the apps do', () => {
 test('cleanSchedule drops overlapping pump runs, clashing light windows, and caps the count', () => {
   // A 300 s run from 07:00 is still on at 07:04 and ends at 07:05 (touching); 23:58 → 00:02 wraps past midnight
   assert.deepEqual(cleanSchedule(['07:00', '07:04', '07:05', '07:06', '23:58', '00:02'], 'water', 300), ['07:00', '07:06', '23:58'])
-  assert.deepEqual(cleanSchedule(['05:00', '09:00', '13:00', '17:00', '21:00'], 'water', 60), ['05:00', '09:00', '13:00', '17:00'])
+  const eight = ['04:00', '06:00', '08:00', '10:00', '12:00', '14:00', '16:00', '18:00']
+  assert.deepEqual(cleanSchedule(eight, 'water', 60), eight.slice(0, 7))   // at most 7 watering entries
   assert.deepEqual(cleanSchedule(['08:00–12:00', '12:00–14:00', '11:00–13:00', '18:00–20:00', '09:00–09:00'], 'light'),
     ['08:00–12:00', '18:00–20:00'])
   assert.deepEqual(cleanSchedule(['22:00–02:00', '01:00–03:00'], 'light'), ['22:00–02:00'])
   assert.deepEqual(cleanSchedule(['SUN 23:55', 'MON 00:05'], 'fert', 600), ['SUN 23:55'])  // wraps past the week's end
   assert.deepEqual(cleanSchedule('mon 6:00', 'fert', 600), ['MON 06:00'])               // a single string still works
   assert.deepEqual(cleanSchedule(null, 'water'), [])
+})
+
+test('cleanSchedule takes weekday watering, and an every-day time clashes with it on that day', () => {
+  assert.deepEqual(cleanSchedule(['thu 7:00', 'MON 07:00'], 'water', 300), ['MON 07:00', 'THU 07:00'])
+  // "07:00" runs on Mondays too, so "MON 07:03" would overlap its 5-minute run
+  assert.deepEqual(cleanSchedule(['07:00', 'MON 07:03', 'MON 17:00'], 'water', 300), ['07:00', 'MON 17:00'])
+  // Two weekday entries only clash on the same day
+  assert.deepEqual(cleanSchedule(['MON 07:00', 'TUE 07:02'], 'water', 300), ['MON 07:00', 'TUE 07:02'])
+  assert.deepEqual(cleanSchedule(['FUNDAY 07:00', 'SUN 7:00'], 'water'), ['SUN 07:00'])
+  // The night rule looks at the time of day of a weekday entry too
+  const plan = validatePlan({ plan: { wateringSchedule: ['SUN 22:00', 'WED 07:00'] } }, { hasLight: false, hasFert: false, plants, zoneType: 'indoor' })
+  assert.deepEqual(plan.plan.wateringSchedule, ['WED 07:00'])
 })
 
 test('validatePlan keeps watering out of the night, and out of the midday sun outdoors', () => {
@@ -261,6 +274,10 @@ test('schedule strings become the right cron expressions', () => {
   assert.deepEqual(lightCron('08:00-18:00'), { onCron: '0 8 * * *', offCron: '0 18 * * *' })
   assert.equal(weeklyCron('MON 06:00'), '0 6 * * 1')
   assert.equal(weeklyCron('sun 21:15'), '15 21 * * 0')
+  // Watering: every day, or only on the named weekday
+  assert.equal(waterCron('07:00'), '0 7 * * *')
+  assert.equal(waterCron('SUN 07:00'), '0 7 * * 0')
+  assert.equal(waterCron('thu 17:30'), '30 17 * * 4')
 })
 
 // ── Zone status (drives zone badges and threshold notifications) ─────────────

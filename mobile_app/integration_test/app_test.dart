@@ -165,16 +165,16 @@ void main() {
 
     // Watering times: an old single-string config shows as a one-entry list
     Future<List?> savedTimes() async => (await db.doc('automationConfig/$zoneId').get()).data()?['wateringSchedule'] as List?;
-    await pumpUntil(t, find.text('06:30'));
-    await type(t, field('Daily time (e.g. 07:00)'), '7am');
+    await pumpUntil(t, find.text('Every day 06:30'));
+    await type(t, field('Watering time (e.g. 07:00)'), '7am');
     await tap(t, button('Add'));
     await pumpUntil(t, find.textContaining('Watering time must look like'));
-    await type(t, field('Daily time (e.g. 07:00)'), '18:00');
+    await type(t, field('Watering time (e.g. 07:00)'), '18:00');
     await tap(t, button('Add'));
-    await type(t, field('Daily time (e.g. 07:00)'), '7:45');
+    await type(t, field('Watering time (e.g. 07:00)'), '7:45');
     await tap(t, button('Add'));
-    await pumpUntil(t, find.text('07:45'));
-    await type(t, field('Daily time (e.g. 07:00)'), '18:00');
+    await pumpUntil(t, find.text('Every day 07:45'));
+    await type(t, field('Watering time (e.g. 07:00)'), '18:00');
     await tap(t, button('Add'));
     await pumpUntil(t, find.textContaining('already in the list'));
     // A typed time that wasn't added blocks Save instead of being dropped
@@ -183,7 +183,7 @@ void main() {
     expect((await db.doc('automationConfig/$zoneId').get()).data()?['wateringSchedule'], '06:30');  // untouched
     ScaffoldMessenger.of(t.element(find.byType(Scaffold).first)).clearSnackBars();
     await t.pump(const Duration(milliseconds: 500));
-    await type(t, field('Daily time (e.g. 07:00)'), '');
+    await type(t, field('Watering time (e.g. 07:00)'), '');
     await tap(t, button('Save'));
     await waitFor(() async => (await savedTimes())?.join(',') == '06:30,07:45,18:00' ? true : null, 'times added');
     // Edit one, delete another
@@ -193,6 +193,14 @@ void main() {
     await tap(t, find.byTooltip('Delete 18:00'));
     await tap(t, button('Save'));
     await waitFor(() async => (await savedTimes())?.join(',') == '06:00,07:45' ? true : null, 'times edited');
+    // Only on Mondays and Thursdays: one entry per chosen day
+    await tap(t, find.widgetWithText(FilterChip, 'Mon'));
+    await tap(t, find.widgetWithText(FilterChip, 'Thu'));
+    await type(t, field('Watering time (e.g. 07:00)'), '17:00');
+    await tap(t, button('Add'));
+    await pumpUntil(t, find.text('Thu 17:00'));
+    await tap(t, button('Save'));
+    await waitFor(() async => (await savedTimes())?.join(',') == '06:00,07:45,MON 17:00,THU 17:00' ? true : null, 'weekday times added');
 
     // ── Analytics: history from last week plus today's live readings ──
     final now = DateTime.now();

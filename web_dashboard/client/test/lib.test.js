@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { zoneBucket, metricStats, formatMetricStats, flattenDailyStats, buildChartData, describeTrend, buildOverviewSummary, moistureBucketSeries, healthScoreForPlant, generateInsights, plantStatus } from '../src/lib/analytics.js'
 import { plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/plantHealth.js'
 import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
-import { scheduleList, upsertSchedule } from '../src/lib/schedules.js'
+import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
 
 const HOUR = 3600000, DAY = 24 * HOUR
@@ -311,4 +311,24 @@ test('settingsChanged spots settings saved after the AI checked its fix', () => 
   assert.equal(settingsChanged(basis, { ...saved, wateringDuration: 60 }), true)
   assert.equal(settingsChanged(basis, null), true, 'the config was deleted')
   assert.equal(settingsChanged(undefined, saved), false, 'no basis to compare with')
+})
+
+test('watering on chosen weekdays', () => {
+  // Monday and Thursday: one entry per day, sorted by weekday
+  assert.deepEqual(upsertWatering([], '7:00', ['THU', 'MON']).list, ['MON 07:00', 'THU 07:00'])
+  // No day, or all seven, is one every-day entry
+  assert.deepEqual(upsertWatering([], '07:00', []).list, ['07:00'])
+  assert.deepEqual(upsertWatering([], '07:00', ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']).list, ['07:00'])
+  // Typed by hand works too
+  assert.deepEqual(upsertSchedule([], 'water', 'sun 7:00').list, ['SUN 07:00'])
+  // An every-day time clashes with the same time on one day, both ways
+  assert.match(upsertSchedule(['07:00'], 'water', 'MON 07:00').error, /already waters every day/)
+  assert.match(upsertSchedule(['MON 07:00'], 'water', '07:00').error, /MON 07:00 is already in the list/)
+  assert.deepEqual(upsertSchedule(['07:00'], 'water', 'MON 17:00').list, ['07:00', 'MON 17:00'])
+  // All or nothing: a clash on one day adds none of them
+  assert.match(upsertWatering(['WED 07:00'], '07:00', ['MON', 'WED']).error, /already in the list/)
+  // Editing replaces the entry with the chosen days
+  assert.deepEqual(upsertWatering(['07:00', '17:00'], '08:00', ['SAT', 'SUN'], 0).list, ['17:00', 'SAT 08:00', 'SUN 08:00'])
+  assert.equal(wateringLabel('07:00'), 'Every day 07:00')
+  assert.equal(wateringLabel('thu 7:00'), 'Thu 07:00')
 })
