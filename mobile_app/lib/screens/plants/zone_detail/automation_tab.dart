@@ -749,7 +749,9 @@ class _ScheduleListState extends State<_ScheduleList> with AutomaticKeepAliveCli
                 FilterChip(
                   label: Text('${d[0]}${d.substring(1).toLowerCase()}'),
                   selected: _days.contains(d),
+                  // The last chosen day can't be un-ticked: no days means every day, which would quietly water daily.
                   onSelected: (on) => setState(() {
+                    if (!on && _days.length == 1) return;
                     _days = on ? [..._days, d] : _days.where((x) => x != d).toList();
                     _error = null;
                   }),

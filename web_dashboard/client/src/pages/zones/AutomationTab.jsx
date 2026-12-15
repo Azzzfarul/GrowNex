@@ -53,7 +53,8 @@ function ScheduleList({ kind, label, placeholder, support, list, onChange, onPen
     setDraft(weekday ? list[i].trim().slice(4) : list[i]); setDays(weekday ? [list[i].trim().slice(0, 3).toUpperCase()] : [])
     setEditing(i); setError(null)
   }
-  const toggleDay = (d) => { setDays(days.includes(d) ? days.filter(x => x !== d) : [...days, d]); setError(null) }
+  // The last chosen day can't be un-ticked: no days means every day, which would quietly water daily.
+  const toggleDay = (d) => { if (days.includes(d) && days.length === 1) return; setDays(days.includes(d) ? days.filter(x => x !== d) : [...days, d]); setError(null) }
   function remove(i) {
     onChange(list.filter((_, j) => j !== i))
     if (editing === i) reset()
