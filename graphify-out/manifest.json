@@ -312,9 +312,9 @@
     "semantic_hash": ""
   },
   "mobile_app/lib/services/auth_service.dart": {
-    "mtime": 1797347354.6035333,
-    "seen": 1797347385.136443,
-    "ast_hash": "38e586ef60f39926358a11abba6bb5a0",
+    "mtime": 1797349247.3131123,
+    "seen": 1797349535.889262,
+    "ast_hash": "ca0dad8bd5cdd2a32a3919c5ff4ebebd",
     "semantic_hash": ""
   },
   "mobile_app/lib/services/firestore/automation_config_service.dart": {
@@ -708,9 +708,9 @@
     "semantic_hash": ""
   },
   "web_dashboard/client/src/pages/AnalyticsPage.jsx": {
-    "mtime": 1797347347.7037654,
-    "seen": 1797347385.136499,
-    "ast_hash": "00bc9fc2336751af558782d27f118ade",
+    "mtime": 1797349240.5065994,
+    "seen": 1797349535.889326,
+    "ast_hash": "20dab9b41bbc36c25ee4006d9b8ce6c8",
     "semantic_hash": ""
   },
   "web_dashboard/client/src/pages/DashboardPage.jsx": {
@@ -774,9 +774,9 @@
     "semantic_hash": ""
   },
   "web_dashboard/client/src/pages/zones/MonitoringTab.jsx": {
-    "mtime": 1797347305.939374,
-    "seen": 1797347385.136511,
-    "ast_hash": "4ec5a7ac0684b5276196b49ab17ed301",
+    "mtime": 1797349240.5062137,
+    "seen": 1797349535.88934,
+    "ast_hash": "055799de8c57ef9a6ecba6034acc82eb",
     "semantic_hash": ""
   },
   "web_dashboard/client/src/pages/zones/OverviewTab.jsx": {
@@ -846,15 +846,15 @@
     "semantic_hash": ""
   },
   "web_dashboard/server/src/middleware/verifyToken.js": {
-    "mtime": 1797347306.0022814,
-    "seen": 1797347385.136522,
-    "ast_hash": "db28619b8dbdcde1bfe706d6cc3ba826",
+    "mtime": 1797349523.0332885,
+    "seen": 1797349535.889353,
+    "ast_hash": "91d222919c998e9ea677cf5c9823600e",
     "semantic_hash": ""
   },
   "web_dashboard/server/src/routes/ai.js": {
-    "mtime": 1797347329.392557,
-    "seen": 1797347385.136523,
-    "ast_hash": "8c7cde1236bf2149049210fc3f3006a5",
+    "mtime": 1797349523.0335417,
+    "seen": 1797349535.889354,
+    "ast_hash": "0468db7d74c1c6d7d8be968f17558548",
     "semantic_hash": ""
   },
   "web_dashboard/server/src/routes/auth.js": {
@@ -924,9 +924,9 @@
     "semantic_hash": ""
   },
   "web_dashboard/server/test/integration.test.js": {
-    "mtime": 1797347381.8393755,
-    "seen": 1797347385.136535,
-    "ast_hash": "99cebbe3ff89761a54c64d39d38423b6",
+    "mtime": 1797349297.2375922,
+    "seen": 1797349535.889368,
+    "ast_hash": "547f44072aa08ee0c02489c26f569167",
     "semantic_hash": ""
   },
   "web_dashboard/server/test/sandbox.js": {
@@ -942,9 +942,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1797347381.8363671,
-    "seen": 1797347385.1365361,
-    "ast_hash": "4240e6c0b1664e7d27f6603c96a4a827",
+    "mtime": 1797349260.0505471,
+    "seen": 1797349535.8893702,
+    "ast_hash": "2b9f427284abaa95ba90372aa9a7b3b9",
     "semantic_hash": ""
   },
   "README.md": {
@@ -1248,9 +1248,9 @@
     "semantic_hash": ""
   },
   "web_dashboard/server/src/services/aiQuota.js": {
-    "mtime": 1797256127.60341,
-    "seen": 1797347385.136529,
-    "ast_hash": "867ae92808bafaa7006a90a8805cd785",
+    "mtime": 1797349523.0341892,
+    "seen": 1797349535.889361,
+    "ast_hash": "20b1a62316ff7c3d264b20cc57315b5b",
     "semantic_hash": ""
   },
   "mobile_app/lib/utils/modules.dart": {
@@ -1398,9 +1398,9 @@
     "semantic_hash": ""
   },
   "web_dashboard/client/src/pages/admin/AdminUserPage.jsx": {
-    "mtime": 1797347347.7289603,
-    "seen": 1797347385.136508,
-    "ast_hash": "e055c8576ccb662a861eae920b847a35",
+    "mtime": 1797349247.3134308,
+    "seen": 1797349535.889337,
+    "ast_hash": "83808698caeaa506df16547dab6b7406",
     "semantic_hash": ""
   },
   "web_dashboard/client/src/pages/admin/AdminUsersPage.jsx": {
@@ -1434,15 +1434,15 @@
     "semantic_hash": ""
   },
   "web_dashboard/server/src/routes/support.js": {
-    "mtime": 1797347381.8390613,
-    "seen": 1797347385.1365252,
-    "ast_hash": "1fe083b77fe8ed4b7c2b10ceaf505fab",
+    "mtime": 1797349523.0337663,
+    "seen": 1797349535.889357,
+    "ast_hash": "93e83c37a2b0dbf9f1177ef1a9401c6f",
     "semantic_hash": ""
   },
   "web_dashboard/server/src/services/accountDeletion.js": {
-    "mtime": 1797347331.746591,
-    "seen": 1797347385.136526,
-    "ast_hash": "eead9da27a69d7fe39da11b2fd004a34",
+    "mtime": 1797349523.0339816,
+    "seen": 1797349535.889358,
+    "ast_hash": "305108f1d866636a896b9a882f48798a",
     "semantic_hash": ""
   },
   "web_dashboard/server/src/services/adminRole.js": {
@@ -1452,9 +1452,9 @@
     "semantic_hash": ""
   },
   "web_dashboard/server/src/services/support.js": {
-    "mtime": 1797347331.721585,
-    "seen": 1797347385.136533,
-    "ast_hash": "0f28af1a325dbe871b21a0ebedbb2ea2",
+    "mtime": 1797349523.0343938,
+    "seen": 1797349535.889366,
+    "ast_hash": "f719963bf8b7c86ebee479c06dec332d",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-14-admin-and-support.md": {
