@@ -10,6 +10,7 @@ import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
 import { zoneBucket } from '../lib/analytics'
+import { notificationPath } from '../lib/support'
 
 const STATUS_ORDER = { critical: 0, attention: 1 }
 const SEVERITY = {
@@ -17,7 +18,7 @@ const SEVERITY = {
   warn:     'bg-warning-container text-on-warning-container',
   critical: 'bg-error-container text-on-error-container',
 }
-const TYPE_ICON = { threshold: 'warning', actuator: 'water_drop', daily: 'bedtime' }
+const TYPE_ICON = { threshold: 'warning', actuator: 'water_drop', daily: 'bedtime', support: 'support_agent' }
 
 function defaultAlertMessage(status) {
   const s = status?.toLowerCase() || ''
@@ -124,7 +125,7 @@ function RecentActivity() {
           {recent.map((n) => (
             <li key={n.id}>
               <button
-                onClick={() => { markRead(n.id); if (n.zoneId) navigate(`/zones/${n.zoneId}`) }}
+                onClick={() => { markRead(n.id); const path = notificationPath(n); if (path) navigate(path) }}
                 className="state-layer list-row w-full items-start"
               >
                 <span className={`list-icon w-9 h-9 ${SEVERITY[n.severity] ?? SEVERITY.info}`}>

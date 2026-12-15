@@ -20,8 +20,16 @@ const STATUS_TITLES = { open: 'Request reopened', in_progress: 'Your request is 
 // Awaited so the notification exists when the route answers; notify() never throws.
 const tell = (uids, requestId, title, message) =>
   Promise.all(uids.map(userId => notify({ userId, type: 'support', severity: 'info', requestId, title, message })))
-// Every admin but the one acting (an admin may also be a customer)
-const otherAdmins = async (uid) => (await adminUids()).filter(id => id !== uid)
+// Every admin but the one acting (an admin may also be a customer). Called after the write has
+// committed, so it never throws: a 500 there would make the user resend and duplicate it.
+const otherAdmins = async (uid) => {
+  try {
+    return (await adminUids()).filter(id => id !== uid)
+  } catch (err) {
+    console.error('[support] admin lookup failed:', err.message)
+    return []
+  }
+}
 
 // POST /api/support { kind, zoneId?, subject, message, phone? } — a customer opens a request.
 router.post('/', verifyToken, async (req, res) => {

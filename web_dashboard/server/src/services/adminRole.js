@@ -7,13 +7,18 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 export async function setAdmin(uid, admin) {
   const auth = getAuth()
   const { admin: _old, ...claims } = (await auth.getUser(uid)).customClaims ?? {}
-  await auth.setCustomUserClaims(uid, admin ? { ...claims, admin: true } : claims)
-  await getFirestore().collection('users').doc(uid).set({ admin: admin ? true : FieldValue.delete() }, { merge: true })
-  // Without this the old token keeps admin rights for up to an hour (it also signs them out everywhere).
-  if (!admin) await auth.revokeRefreshTokens(uid)
+  try {
+    // Mirror first, so a step failing after it leaves the rules refusing a revoked admin, not trusting them
+    await getFirestore().collection('users').doc(uid).set({ admin: admin ? true : FieldValue.delete() }, { merge: true })
+    await auth.setCustomUserClaims(uid, admin ? { ...claims, admin: true } : claims)
+  } finally {
+    // Even after a failed step: without this the old token keeps admin rights for up to an hour (it also signs them out everywhere).
+    if (!admin) await auth.revokeRefreshTokens(uid)
+  }
 }
 
+// Admins who can still act: a disabled login keeps users.admin but can't sign in (the rules' isAdmin() refuses it too)
 export async function adminUids() {
   const snap = await getFirestore().collection('users').where('admin', '==', true).get()
-  return snap.docs.map(d => d.id)
+  return snap.docs.filter(d => !d.data().disabled).map(d => d.id)
 }

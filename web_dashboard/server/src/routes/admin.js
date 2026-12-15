@@ -68,10 +68,14 @@ router.post('/users/:uid/disabled', async (req, res) => {
   if (typeof disabled !== 'boolean') return res.status(400).json({ error: 'disabled must be true or false.' })
   if (!notSelf(req, res)) return
   try {
-    await getAuth().updateUser(req.params.uid, { disabled })
-    // Mirrored for the security rules, which can't see that a token was revoked (see isAdmin())
-    await getFirestore().collection('users').doc(req.params.uid).set({ disabled: disabled || FieldValue.delete() }, { merge: true })
-    if (disabled) await getAuth().revokeRefreshTokens(req.params.uid)
+    // Mirrored for the security rules, which can't see that a token was revoked (see isAdmin()); first, and
+    // revoking even after a failed step, so a partial failure leaves them locked out rather than in
+    try {
+      await getFirestore().collection('users').doc(req.params.uid).set({ disabled: disabled || FieldValue.delete() }, { merge: true })
+      await getAuth().updateUser(req.params.uid, { disabled })
+    } finally {
+      if (disabled) await getAuth().revokeRefreshTokens(req.params.uid)
+    }
     res.json({})
   } catch (err) {
     fail(res, err)

@@ -106,6 +106,8 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
   final _subject = TextEditingController();
   final _message = TextEditingController();
   final _phone = TextEditingController();
+  // Once, not in build(): every keystroke rebuilds the sheet, and a new stream would re-listen each time
+  late final _zones = ZoneService().watchZones(FirebaseAuth.instance.currentUser?.uid ?? '');
   String _kind = 'setup';
   String? _zoneId;
   bool _busy = false;
@@ -138,7 +140,6 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(24, 0, 24, 24 + MediaQuery.of(context).viewInsets.bottom),
@@ -153,7 +154,7 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
           ),
           const SizedBox(height: 16),
           StreamBuilder<List<Zone>>(
-            stream: ZoneService().watchZones(uid),
+            stream: _zones,
             builder: (context, snap) => DropdownButtonFormField<String?>(
               initialValue: _zoneId,
               decoration: const InputDecoration(labelText: 'Zone (optional)', border: OutlineInputBorder()),

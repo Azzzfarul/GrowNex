@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore'
+import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../../firebase'
 import Icon from '../../components/ui/Icon'
 import Loading from '../../components/ui/Loading'
 import StatusLabel from '../../components/ui/StatusLabel'
 import SupportRequestRow from '../../components/SupportRequestRow'
 import { overviewCounts } from '../../lib/admin'
+import { sortRequests } from '../../lib/support'
 
-// One-shot reads of every zone, board and recent request (inbox query), plus the account list.
+// One-shot reads of every zone, board and unresolved request, plus the account list.
 export async function loadSystem() {
   const [zones, devices, requests] = await Promise.all([
     getDocs(collection(db, 'zones')),
     getDocs(collection(db, 'devices')),
-    getDocs(query(collection(db, 'supportRequests'), orderBy('lastMessageAt', 'desc'), limit(200))),
+    getDocs(query(collection(db, 'supportRequests'), where('status', 'in', ['open', 'in_progress']))),
   ])
   const rows = (snap) => snap.docs.map(d => ({ id: d.id, ...d.data() }))
-  return { zones: rows(zones), devices: rows(devices), requests: rows(requests) }
+  return { zones: rows(zones), devices: rows(devices), requests: sortRequests(rows(requests)) }
 }
 
 const Stat = ({ label, value, tone = '' }) => (

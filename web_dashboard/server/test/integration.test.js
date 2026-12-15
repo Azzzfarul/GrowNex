@@ -1134,6 +1134,24 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await db.recursiveDelete(db.doc(`supportRequests/${id}`))
   })
 
+  test("a customer's reply on a request taken by a disabled admin reaches the current admins", async () => {
+    await runScript('make-admin.js', 'erin@test.local')
+    await signIn('erin')
+    const res = await api('/api/support', { token: users.hana.token, method: 'POST', body: { kind: 'problem', subject: 'Drip', message: 'Too slow' } })
+    const { id } = await res.json()
+    assert.equal((await api(`/api/support/${id}`, { token: users.erin.token, method: 'PATCH', body: { assign: true } })).status, 200)
+    const disable = (disabled) => api(`/api/admin/users/${users.erin.uid}/disabled`, { token: users.dana.token, method: 'POST', body: { disabled } })
+    assert.equal((await disable(true)).status, 200)   // still an admin (users.admin), but can't sign in
+
+    assert.equal((await api(`/api/support/${id}/messages`, { token: users.hana.token, method: 'POST', body: { text: 'Still slow' } })).status, 201)
+    const replied = async (uid) => (await notifs(uid, 'support')).filter(n => n.requestId === id && n.title === 'Customer replied').length
+    assert.equal(await replied(users.dana.uid), 1, 'a current admin hears about it')
+    assert.equal(await replied(users.erin.uid), 0, 'not the disabled admin')
+    assert.equal((await disable(false)).status, 200)
+    await runScript('make-admin.js', 'erin@test.local', '--revoke')
+    await db.recursiveDelete(db.doc(`supportRequests/${id}`))
+  })
+
   test('account deletion removes all of the user’s data and nobody else’s', async () => {
     const A = users.alice.uid
     await db.doc(`zones/${ids.zoneA}/aiCache/today`).set({ payload: {} })
