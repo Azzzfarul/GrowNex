@@ -41,6 +41,7 @@ class _ZoneSummaryCardState extends State<ZoneSummaryCard> {
             : deviceOffline
                 ? ('Offline', Icons.wifi_off, cs.onErrorContainer, cs.errorContainer)
                 : ('Connected', Icons.wifi, cs.onPrimaryContainer, cs.primaryContainer);
+        final s = widget.zone.sensors; // only the fitted ones are shown
         String reading(num? v, String unit) => deviceOffline || v == null ? '--' : '$v$unit';
 
         return Card(
@@ -70,14 +71,14 @@ class _ZoneSummaryCardState extends State<ZoneSummaryCard> {
                       _badge(cs, connIcon, connLabel, connFg, connBg),
                     ],
                   ),
-                  if (hasDevice) ...[
+                  if (hasDevice && (s.climate || s.moisture || s.light)) ...[
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        Expanded(child: _sensorInfo(cs, 'Temp', reading(widget.zone.latestTemp, '°C'))),
-                        Expanded(child: _sensorInfo(cs, 'Humid', reading(widget.zone.latestHumid, '%'))),
-                        Expanded(child: _sensorInfo(cs, 'Moisture', reading(widget.zone.latestMoisture, '%'))),
-                        Expanded(child: _sensorInfo(cs, 'Light', reading(widget.zone.latestLight, '%'))),
+                        if (s.climate) Expanded(child: _sensorInfo(cs, 'Temp', reading(widget.zone.latestTemp, '°C'))),
+                        if (s.climate) Expanded(child: _sensorInfo(cs, 'Humid', reading(widget.zone.latestHumid, '%'))),
+                        if (s.moisture) Expanded(child: _sensorInfo(cs, 'Moisture', reading(widget.zone.latestMoisture, '%'))),
+                        if (s.light) Expanded(child: _sensorInfo(cs, 'Light', reading(widget.zone.latestLight, '%'))),
                       ],
                     ),
                   ],

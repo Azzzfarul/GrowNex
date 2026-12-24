@@ -279,6 +279,8 @@ export default function AutomationTab({ zone }) {
   }
 
   const shown = (list) => list.join(', ') || '—'
+  // A list of times wraps between entries, never inside one ("FRI 07:00", "08:00–18:00")
+  const wrapList = (v) => String(v).split(', ').map((t, i) => [i > 0 && ', ', <span key={i} className="whitespace-nowrap">{t}</span>])
   const planRows = aiPlan?.plan ? [
     ['Auto watering',            autoWater ? 'On' : 'Off',   aiPlan.plan.autoWateringEnabled ? 'On' : 'Off'],
     ['Moisture threshold (%)',   waterThresh   || '—',       aiPlan.plan.wateringThreshold ?? '—'],
@@ -370,11 +372,11 @@ export default function AutomationTab({ zone }) {
                   <div className="rounded-lg bg-surface-container divide-y divide-outline-variant">
                     {planRows.map(([label, cur, next]) => (
                       <div key={label} className="flex items-center justify-between gap-3 px-3 py-2 text-body-sm">
-                        <span className="text-on-surface-variant">{label}</span>
-                        <span className="text-right whitespace-nowrap">
-                          <span className="text-on-surface-variant">{String(cur)}</span>
+                        <span className="text-on-surface-variant shrink-0">{label}</span>
+                        <span className="text-right min-w-0">
+                          <span className="text-on-surface-variant">{wrapList(cur)}</span>
                           <Icon name="arrow_forward" size={14} className="mx-1 align-middle text-on-surface-variant" />
-                          <span className={`font-medium ${String(cur) !== String(next) ? 'text-primary' : 'text-on-surface'}`}>{String(next)}</span>
+                          <span className={`font-medium ${String(cur) !== String(next) ? 'text-primary' : 'text-on-surface'}`}>{wrapList(next)}</span>
                         </span>
                       </div>
                     ))}

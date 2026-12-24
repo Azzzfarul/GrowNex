@@ -18,9 +18,11 @@ class ZoneCardWidget extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final deviceOffline = zone.deviceOnline == false;
+    // Only the sensors the zone's node has fitted
+    final s = zone.sensors;
     final hasSensorData = !deviceOffline &&
-        (zone.latestTemp != null || zone.latestHumid != null ||
-         zone.latestLight != null || zone.latestMoisture != null);
+        ((s.climate && (zone.latestTemp != null || zone.latestHumid != null)) ||
+         (s.light && zone.latestLight != null) || (s.moisture && zone.latestMoisture != null));
 
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
@@ -45,10 +47,10 @@ class ZoneCardWidget extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _AttributeItem(label: 'Temp', value: '${zone.latestTemp?.toStringAsFixed(0) ?? '--'}°C'),
-                  _AttributeItem(label: 'Humidity', value: '${zone.latestHumid?.toStringAsFixed(0) ?? '--'}%'),
-                  _AttributeItem(label: 'Light', value: '${zone.latestLight?.toStringAsFixed(0) ?? '--'}%'),
-                  _AttributeItem(label: 'Moisture', value: '${zone.latestMoisture?.toStringAsFixed(0) ?? '--'}%'),
+                  if (s.climate) _AttributeItem(label: 'Temp', value: '${zone.latestTemp?.toStringAsFixed(0) ?? '--'}°C'),
+                  if (s.climate) _AttributeItem(label: 'Humidity', value: '${zone.latestHumid?.toStringAsFixed(0) ?? '--'}%'),
+                  if (s.light) _AttributeItem(label: 'Light', value: '${zone.latestLight?.toStringAsFixed(0) ?? '--'}%'),
+                  if (s.moisture) _AttributeItem(label: 'Moisture', value: '${zone.latestMoisture?.toStringAsFixed(0) ?? '--'}%'),
                 ],
               ),
               const SizedBox(height: 12),
@@ -58,7 +60,11 @@ class ZoneCardWidget extends StatelessWidget {
               ),
             ] else ...[
               Text(
-                deviceOffline ? 'Device is offline.' : 'No sensor data available yet.',
+                deviceOffline
+                    ? 'Device is offline.'
+                    : s.climate || s.light || s.moisture
+                        ? 'No sensor data available yet.'
+                        : 'No sensors fitted.',
                 style: TextStyle(color: cs.onSurfaceVariant),
               ),
             ],

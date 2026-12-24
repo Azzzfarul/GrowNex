@@ -8,6 +8,7 @@ import StatusLabel from '../components/ui/StatusLabel'
 import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
+import { sensorsOf } from '../lib/modules'
 
 const FILTERS = ['All', 'Indoor', 'Outdoor']
 
@@ -22,6 +23,7 @@ function Reading({ icon, value }) {
 function ZoneTile({ z, plantCount }) {
   const navigate = useNavigate()
   const offline = z.deviceOnline === false
+  const fitted = sensorsOf(z)
   const v = (val, unit) => (!offline && val != null ? `${val}${unit}` : null)
 
   return (
@@ -50,12 +52,12 @@ function ZoneTile({ z, plantCount }) {
             </span>
           </div>
         </div>
-        {z.deviceId && (
+        {z.deviceId && (fitted.climate || fitted.moisture || fitted.light) && (
           <div className="flex items-center gap-4 flex-wrap pt-3 border-t border-outline-variant">
-            <Reading icon="thermostat" value={v(z.latestTemp, '°C')} />
-            <Reading icon="humidity_percentage" value={v(z.latestHumid, '%')} />
-            <Reading icon="water_drop" value={v(z.latestMoisture, '%')} />
-            <Reading icon="light_mode" value={v(z.latestLight, '%')} />
+            {fitted.climate && <Reading icon="thermostat" value={v(z.latestTemp, '°C')} />}
+            {fitted.climate && <Reading icon="humidity_percentage" value={v(z.latestHumid, '%')} />}
+            {fitted.moisture && <Reading icon="water_drop" value={v(z.latestMoisture, '%')} />}
+            {fitted.light && <Reading icon="light_mode" value={v(z.latestLight, '%')} />}
           </div>
         )}
       </div>
