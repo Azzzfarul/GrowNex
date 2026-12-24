@@ -10,6 +10,7 @@ import Loading from '../components/ui/Loading'
 import EmptyState from '../components/ui/EmptyState'
 import PageHeader from '../components/layout/PageHeader'
 import { zoneBucket } from '../lib/analytics'
+import { sensorsOf } from '../lib/modules'
 import { notificationPath } from '../lib/support'
 
 const STATUS_ORDER = { critical: 0, attention: 1 }
@@ -60,15 +61,14 @@ function StatTile({ icon, label, value, tone, selected, onClick }) {
 function ZoneCard({ zone }) {
   const navigate = useNavigate()
   const deviceOffline = zone.deviceOnline === false
-  const hasSensorData = !deviceOffline && (
-    zone.latestTemp != null || zone.latestHumid != null || zone.latestLight != null || zone.latestMoisture != null
-  )
+  const fitted = sensorsOf(zone)
   const readings = [
-    { label: 'Temp',     icon: 'thermostat',          value: zone.latestTemp,     unit: '°C' },
-    { label: 'Humidity', icon: 'humidity_percentage', value: zone.latestHumid,    unit: '%' },
-    { label: 'Light',    icon: 'light_mode',          value: zone.latestLight,    unit: '%' },
-    { label: 'Moisture', icon: 'water_drop',          value: zone.latestMoisture, unit: '%' },
-  ]
+    { label: 'Temp',     icon: 'thermostat',          value: zone.latestTemp,     unit: '°C', on: fitted.climate },
+    { label: 'Humidity', icon: 'humidity_percentage', value: zone.latestHumid,    unit: '%',  on: fitted.climate },
+    { label: 'Light',    icon: 'light_mode',          value: zone.latestLight,    unit: '%',  on: fitted.light },
+    { label: 'Moisture', icon: 'water_drop',          value: zone.latestMoisture, unit: '%',  on: fitted.moisture },
+  ].filter((r) => r.on)
+  const hasSensorData = !deviceOffline && readings.some((r) => r.value != null)
 
   return (
     <button onClick={() => navigate(`/zones/${zone.id}`)} className="card card-link p-4 flex flex-col gap-4">
@@ -86,7 +86,7 @@ function ZoneCard({ zone }) {
       </div>
 
       {hasSensorData ? (
-        <div className="grid grid-cols-4 gap-1 w-full">
+        <div className="grid grid-flow-col auto-cols-fr gap-1 w-full">
           {readings.map(({ label, icon, value, unit }) => (
             <div key={label} className="flex flex-col items-center gap-0.5 py-2 rounded-lg bg-surface-container">
               <Icon name={icon} size={18} className="text-primary" />
@@ -97,8 +97,8 @@ function ZoneCard({ zone }) {
         </div>
       ) : (
         <p className="flex items-center gap-2 h-[68px] px-3 rounded-lg bg-surface-container text-body-md text-on-surface-variant w-full">
-          <Icon name={deviceOffline ? 'cloud_off' : 'hourglass_empty'} size={20} />
-          {deviceOffline ? 'Device is offline.' : zone.deviceId ? 'Waiting for the first reading.' : 'No device assigned.'}
+          <Icon name={deviceOffline ? 'cloud_off' : readings.length ? 'hourglass_empty' : 'sensors_off'} size={20} />
+          {deviceOffline ? 'Device is offline.' : !zone.deviceId ? 'No device assigned.' : readings.length ? 'Waiting for the first reading.' : 'No sensors fitted.'}
         </p>
       )}
 
