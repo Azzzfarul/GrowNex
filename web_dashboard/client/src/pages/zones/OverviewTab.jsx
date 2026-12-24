@@ -185,8 +185,9 @@ export default function OverviewTab({ zone }) {
   }
 
   // Only the sensors the zone's node has fitted; the rest are named in one note
-  const fitted = sensorsOf(zone)
-  const notMeasured = notMeasuredText(zone)
+  const board = zone.deviceId ? zone : null
+  const fitted = sensorsOf(board)
+  const notMeasured = notMeasuredText(board)
   const readings = [
     { label: 'Temperature', icon: 'thermostat',          value: zone.latestTemp,     unit: '°C', on: fitted.climate },
     { label: 'Humidity',    icon: 'humidity_percentage', value: zone.latestHumid,    unit: '%',  on: fitted.climate },
@@ -194,6 +195,12 @@ export default function OverviewTab({ zone }) {
     { label: 'Moisture',    icon: 'water_drop',          value: zone.latestMoisture, unit: '%',  on: fitted.moisture },
   ].filter((r) => r.on)
   const offline = zone.deviceOnline === false
+  const current = (value, unit) => {
+    if (offline) return '–'
+    if (value != null) return `${value}${unit}`
+    // The board has reported, but not this sensor: a probe fault
+    return zone.latestTimestamp ? <span className="text-warning">No reading</span> : '–'
+  }
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
@@ -238,15 +245,18 @@ export default function OverviewTab({ zone }) {
             <h3 className="text-title-md text-on-surface">Latest readings</h3>
             {offline && <span className="tag bg-error-container text-on-error-container"><Icon name="wifi_off" />Device offline</span>}
           </div>
+          {readings.length === 0 && (
+            <p className="flex items-center gap-2 text-body-md text-on-surface-variant"><Icon name="sensors_off" size={20} />No sensors fitted.</p>
+          )}
           <div className="grid grid-cols-2 md:grid-cols-none md:grid-flow-col md:auto-cols-fr gap-3">
             {readings.map(({ label, icon, value, unit }) => (
               <div key={label} className="card-filled p-4">
                 <p className="flex items-center gap-2 text-label-lg text-on-surface-variant"><Icon name={icon} size={20} className="text-primary" />{label}</p>
-                <p className="text-headline-sm text-on-surface mt-2">{value != null && !offline ? `${value}${unit}` : '–'}</p>
+                <p className="text-headline-sm text-on-surface mt-2">{current(value, unit)}</p>
               </div>
             ))}
           </div>
-          {notMeasured && (
+          {readings.length > 0 && notMeasured && (
             <p className="flex items-center gap-2 text-body-sm text-on-surface-variant mt-3"><Icon name="info" size={18} />{notMeasured}</p>
           )}
           {zone.alertSummary && (

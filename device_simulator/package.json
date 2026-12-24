@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node simulator.js",
-    "test": "node --test --test-timeout=20000 test/contract.test.js"
+    "test": "node --test --test-timeout=20000"
   },
   "dependencies": {
     "mqtt": "^5.15.1"
