@@ -42,7 +42,7 @@ export default function AdminDevicesPage() {
               return (
               <tr key={d.id} role="link" tabIndex={0} onClick={() => navigate(`/devices/${d.id}`)}
                 onKeyDown={e => e.key === 'Enter' && navigate(`/devices/${d.id}`)}>
-                <td>
+                <td className="max-sm:[overflow-wrap:anywhere]">
                   <span className="block text-body-lg">{d.deviceName || d.id}</span>
                   {d.deviceName && d.deviceName !== d.id && <span className="block text-body-sm font-mono text-on-surface-variant">{d.id}</span>}
                   <span className="sm:hidden block text-body-sm text-on-surface-variant break-all">{owner}</span>

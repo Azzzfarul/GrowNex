@@ -39,7 +39,7 @@ export default function AdminZonesPage() {
               return (
               <tr key={z.id} role="link" tabIndex={0} onClick={() => navigate(`/zones/${z.id}`)}
                 onKeyDown={e => e.key === 'Enter' && navigate(`/zones/${z.id}`)}>
-                <td>
+                <td className="max-sm:[overflow-wrap:anywhere]">
                   {z.zoneName}
                   <span className="sm:hidden block text-body-sm text-on-surface-variant break-all">{emailOf(z.userId)}</span>
                   <span className="sm:hidden block text-body-sm text-on-surface-variant">Board {board.toLowerCase()} · Plants {z.plants}</span>
