@@ -96,19 +96,11 @@ class _OverviewTabState extends State<OverviewTab> {
   }
 
   Future<void> _assign() async {
-    // Local copy: the zone write below fires the zone listener at once, and didUpdateWidget
-    // then clears _selectedDevice before the device write runs.
     final device = _selectedDevice;
     if (device == null) return;
     setState(() => _assignLoading = true);
     try {
-      final userId = FirebaseAuth.instance.currentUser?.uid ?? '';
-      await ZoneService().updateZoneDevice(
-        widget.zone.id,
-        device.id,
-        modules: device.modules,
-      );
-      await DeviceService().assignDeviceToZone(device.id, widget.zone.id, userId);
+      await ZoneService().assignBoard(widget.zone.id, device.id);
     } catch (e) {
       debugPrint('Failed to assign device: $e');
       if (mounted) {
@@ -125,7 +117,7 @@ class _OverviewTabState extends State<OverviewTab> {
     setState(() => _removeLoading = true);
     try {
       await DeviceService().unassignDevice(deviceId);
-      await ZoneService().updateZoneDevice(widget.zone.id, null);
+      await ZoneService().removeZoneDevice(widget.zone.id);
     } catch (e) {
       debugPrint('Failed to remove device: $e');
       if (mounted) {

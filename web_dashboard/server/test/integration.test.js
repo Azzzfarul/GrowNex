@@ -214,7 +214,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     const zoneRef = db.collection('zones').doc()
     ids.zoneA = zoneRef.id
     await zoneRef.set({ userId: uid, zoneName: 'Herbs', zoneType: 'indoor', deviceId: 'ESP32-T1',
-      cameraDeviceId: 'ESP32CAM-T1', createdAt: FieldValue.serverTimestamp() })
+      cameraDeviceId: 'ESP32CAM-T1', deviceOnline: false, createdAt: FieldValue.serverTimestamp() })  // offline: left by an earlier board
     await db.doc('devices/ESP32-T1').update({ userId: uid, assignedZoneId: ids.zoneA })
     await db.doc('devices/ESP32CAM-T1').update({ userId: uid, assignedZoneId: ids.zoneA })
     const basil = await db.collection('plants').add({ zoneId: ids.zoneA, plantName: 'Basil',
@@ -235,6 +235,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal(zone.latestMoisture1, undefined)
     assert.equal(zone.latestTemp, 25)
     assert.equal(zone.status, 'healthy')
+    assert.equal(zone.deviceOnline, true, 'a reading marks the zone online')
 
     assert.equal((await db.collection(`zones/${ids.zoneA}/sensorReadings`).get()).size, 0, 'no raw per-reading docs')
     assert.equal((await statsNow(ids.zoneA)).moisture, 62)

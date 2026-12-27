@@ -65,12 +65,21 @@ class ZoneService {
     return Zone.fromDocument(doc);
   }
 
-  // modules: the node's fitted parts (Device.modules), copied onto the zone; null when removing it.
-  Future<void> updateZoneDevice(String zoneId, String? deviceId, {Map<String, bool>? modules}) async {
-    await _firestore.collection('zones').doc(zoneId).update({
-      'deviceId': deviceId,
-      ...zoneModules(deviceId != null ? modules : null),
+  // Makes a board the zone's sensor node. One transaction, so the zone gets the board's status as of
+  // now (not from a list loaded earlier) and never points at a board that doesn't report to it.
+  // Web: lib/assignBoard.js.
+  Future<void> assignBoard(String zoneId, String deviceId) {
+    final device = _firestore.collection('devices').doc(deviceId);
+    return _firestore.runTransaction((tx) async {
+      final data = (await tx.get(device)).data();
+      if (data == null) throw StateError('Device $deviceId no longer exists');
+      tx.update(_firestore.collection('zones').doc(zoneId), zoneBoard(deviceId, data));
+      tx.update(device, {'assignedZoneId': zoneId});
     });
+  }
+
+  Future<void> removeZoneDevice(String zoneId) async {
+    await _firestore.collection('zones').doc(zoneId).update({'deviceId': null, ...zoneModules(null)});
   }
 
   // The zone's ESP32-CAM. Keep it in step with the camera's devices.assignedZoneId.

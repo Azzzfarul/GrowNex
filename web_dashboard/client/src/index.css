@@ -200,7 +200,8 @@
   .icon-btn[data-tip]:is(:hover, :focus-visible)::after { @apply opacity-100 delay-500; }
   /* Above the button, for buttons at the bottom of the window: a hidden tooltip below them still makes the page scroll */
   .icon-btn[data-tip].tip-up::after { @apply top-auto bottom-full mt-0 mb-1; }
-  @media (hover: none) { .icon-btn[data-tip]::after { display: none; } }
+  /* Also on narrow screens: some phones report hover, and the bell's hidden tooltip makes the page scroll sideways */
+  @media (hover: none), (max-width: 639.98px) { .icon-btn[data-tip]::after { display: none; } }
 
   /* ── FAB (extended on the drawer, icon-only in the rail) ── */
   .fab {

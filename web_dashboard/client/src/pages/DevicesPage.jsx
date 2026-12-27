@@ -286,7 +286,7 @@ export default function DevicesPage() {
                     <tr key={device.id} role="link" tabIndex={0}
                       onClick={() => navigate(`/devices/${device.id}`)}
                       onKeyDown={(e) => e.key === 'Enter' && navigate(`/devices/${device.id}`)}>
-                      <td>
+                      <td className="max-sm:[overflow-wrap:anywhere]">
                         <span className="flex items-center gap-3">
                           <span className={`list-icon ${online ? '' : 'bg-surface-container-highest text-on-surface-variant'}`}>
                             <Icon name={device.deviceType === 'camera' ? 'photo_camera' : 'sensors'} />

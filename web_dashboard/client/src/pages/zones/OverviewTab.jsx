@@ -11,6 +11,7 @@ import { formatRelative } from '../../hooks/useNotifications'
 import MembersCard from './MembersCard'
 import { MODULES, zoneModules, sensorsOf, notMeasuredText } from '../../lib/modules'
 import { canManageZone } from '../../lib/admin'
+import { assignBoard } from '../../lib/assignBoard'
 
 function ModuleChip({ icon, label }) {
   return <span className="tag bg-secondary-container text-on-secondary-container"><Icon name={icon} />{label}</span>
@@ -144,14 +145,7 @@ export default function OverviewTab({ zone }) {
     setAssigning(true)
     setDevError(null)
     try {
-      await updateDoc(doc(db, 'zones', zone.id), {
-        deviceId: dev.id,
-        ...zoneModules(dev),
-      })
-      await setDoc(doc(db, 'devices', dev.id), {
-        assignedZoneId: zone.id,
-        userId: zone.userId,  // the owner's board, also when an admin assigns it
-      }, { merge: true })
+      await assignBoard(zone.id, dev.id)
       setSelectedDeviceId('')
     } catch {
       setDevError('Failed to assign device. Please try again.')

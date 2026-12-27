@@ -31,6 +31,16 @@ Map<String, bool> modulesOf(Map<String, dynamic>? d) =>
 Map<String, bool> zoneModules(Map<String, bool>? mods) =>
     {for (final m in fittedModules) m.zoneKey: mods != null ? mods[m.key]! : m.group == 'Sensors'};
 
+/// The zone fields written when device doc [d] becomes its sensor node. The last board's readings and
+/// status are cleared: with the new board online they would show as live until its first reading.
+Map<String, dynamic> zoneBoard(String id, Map<String, dynamic> d) => {
+      'deviceId': id,
+      'deviceOnline': d['status'] == 'online',
+      'latestTemp': null, 'latestHumid': null, 'latestLight': null, 'latestMoisture': null, 'latestTimestamp': null,
+      'status': 'unknown', 'alertSummary': null,
+      ...zoneModules(modulesOf(d)),
+    };
+
 /// Pumps and light switched off for parts the board no longer has, so a running one stops.
 Map<String, bool> offForRemoved(Map<String, bool> mods) =>
     {for (final m in fittedModules) if (m.active != null && mods[m.key] == false) m.active!: false};
