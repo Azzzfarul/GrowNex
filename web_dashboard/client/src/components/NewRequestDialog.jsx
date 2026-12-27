@@ -56,7 +56,7 @@ export default function NewRequestDialog({ onClose }) {
         <div role="group" aria-label="What do you need?" className="segmented">
           {Object.entries(SUPPORT_KINDS).map(([k, label]) => (
             <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k}>
-              {kind === k && <Icon name="check" />}{label}
+              {kind === k && <Icon name="check" className="max-sm:hidden" />}{label}
             </button>
           ))}
         </div>

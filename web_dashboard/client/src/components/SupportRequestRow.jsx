@@ -20,15 +20,17 @@ export default function SupportRequestRow({ r, viewerIsAdmin }) {
     <Link to={`/help/${r.id}`} className="state-layer list-row">
       <span className="list-icon"><Icon name={r.kind === 'setup' ? 'build' : 'report'} /></span>
       <span className="flex-1 min-w-0">
-        <span className="block text-body-lg text-on-surface truncate">{r.subject}</span>
-        <span className="block text-body-sm text-on-surface-variant truncate">
+        <span className="block text-body-lg text-on-surface sm:truncate max-sm:line-clamp-2 break-words">{r.subject}</span>
+        <span className="block text-body-sm text-on-surface-variant sm:truncate max-sm:line-clamp-2 break-words">
           {viewerIsAdmin ? `${r.userEmail} · ` : ''}{SUPPORT_KINDS[r.kind] ?? r.kind}
           {r.zoneName ? ` · ${r.zoneName}` : ''}
           {r.lastMessageAt ? ` · ${formatRelative(r.lastMessageAt)}` : ''}
         </span>
       </span>
-      {owed && <span className="tag bg-warning-container text-on-warning-container">{viewerIsAdmin ? 'Awaiting reply' : 'New reply'}</span>}
-      <StatusTag status={r.status} />
+      <span className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-4">
+        {owed && <span className="tag bg-warning-container text-on-warning-container">{viewerIsAdmin ? 'Awaiting reply' : 'New reply'}</span>}
+        <StatusTag status={r.status} />
+      </span>
     </Link>
   )
 }

@@ -4,7 +4,8 @@ import Sidebar from './Sidebar'
 import AddZoneDialog from '../AddZoneDialog'
 import { NotificationsProvider } from '../../hooks/useNotifications'
 
-// Navigation on the surface-container background; page content on a rounded surface panel.
+// Navigation on the surface-container background (bottom bar on phones, side rail or drawer from sm up);
+// page content on a rounded surface panel.
 // Pages open the Add zone dialog through the outlet context (useOutletContext().openAddZone); the
 // admin console passes the customer, openAddZone({ uid, email }), to create the zone for them.
 export default function Layout() {
@@ -13,9 +14,9 @@ export default function Layout() {
   const openAddZone = (owner) => setAddingZone({ owner: owner?.uid ? owner : null })
   return (
     <NotificationsProvider>
-      <div className="flex h-screen bg-surface-container">
+      <div className="flex flex-col-reverse sm:flex-row h-dvh bg-surface-container">
         <Sidebar />
-        <main className="flex-1 min-w-0 overflow-y-auto bg-surface sm:my-2 sm:mr-2 sm:rounded-3xl">
+        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto bg-surface sm:my-2 sm:mr-2 sm:rounded-3xl">
           <div className="max-w-[1400px] mx-auto px-4 sm:px-6 xl:px-10 pb-12">
             <Outlet context={{ openAddZone }} />
           </div>

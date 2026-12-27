@@ -19,24 +19,28 @@ export default function AdminUsersPage() {
       <TextField label="Search by email or name" value={search} onChange={e => setSearch(e.target.value)} className="max-w-sm mb-4" />
       <div className="card overflow-x-auto">
         <table className="table">
-          <thead><tr><th>User</th><th>Zones</th><th>Boards</th><th>Last sign-in</th><th /></tr></thead>
+          <thead><tr><th>User</th><th className="max-sm:hidden">Zones</th><th className="max-sm:hidden">Boards</th><th className="max-sm:hidden">Last sign-in</th><th /></tr></thead>
           <tbody>
-            {shown.map(u => (
+            {shown.map(u => {
+              const lastSignIn = u.lastSignIn ? formatRelative(new Date(u.lastSignIn)) : 'Never'
+              return (
               <tr key={u.uid} role="link" tabIndex={0} onClick={() => navigate(`/admin/users/${u.uid}`)}
                 onKeyDown={e => e.key === 'Enter' && navigate(`/admin/users/${u.uid}`)}>
                 <td>
-                  <span className="block text-body-lg">{u.email}</span>
+                  <span className="block text-body-lg max-sm:break-all">{u.email}</span>
                   {u.username && <span className="block text-body-sm text-on-surface-variant">{u.username}</span>}
+                  <span className="sm:hidden block text-body-sm text-on-surface-variant">Zones {u.zoneCount} · Boards {u.deviceCount} · Last sign-in {lastSignIn}</span>
                 </td>
-                <td>{u.zoneCount}</td>
-                <td>{u.deviceCount}</td>
-                <td>{u.lastSignIn ? formatRelative(new Date(u.lastSignIn)) : 'Never'}</td>
+                <td className="max-sm:hidden">{u.zoneCount}</td>
+                <td className="max-sm:hidden">{u.deviceCount}</td>
+                <td className="max-sm:hidden">{lastSignIn}</td>
                 <td className="space-x-1 whitespace-nowrap">
                   {u.admin && <span className="tag bg-primary-container text-on-primary-container">Admin</span>}
                   {u.disabled && <span className="tag bg-error-container text-on-error-container">Disabled</span>}
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>

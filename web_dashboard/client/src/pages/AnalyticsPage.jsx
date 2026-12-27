@@ -425,8 +425,8 @@ export default function AnalyticsPage() {
       <PageHeader
         title="Analytics"
         subtitle="Growing conditions and plant health over time"
-        actions={zones.length > 0 && <>
-          <TextField as="select" label="Zone" value={selectedZoneId} onChange={e => setSelectedZoneId(e.target.value)} className="w-52">
+        filters={zones.length > 0 && <>
+          <TextField as="select" label="Zone" value={selectedZoneId} onChange={e => setSelectedZoneId(e.target.value)} className="flex-1 min-w-0 sm:flex-none sm:w-52">
             <option value="all">All zones</option>
             {zones.map(z => <option key={z.id} value={z.id}>{z.zoneName}</option>)}
           </TextField>

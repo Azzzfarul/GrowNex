@@ -33,14 +33,15 @@ export default function Dialog({ title, icon, children, actions, onClose, size =
   const titleId = useId()
   const ref = useModalFocus()
   return createPortal(
-    <div className="scrim grid place-items-center p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose?.()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`dialog w-full ${WIDTH[size]} max-h-[90vh] flex flex-col outline-none`}>
+    <div className="scrim grid grid-cols-1 place-items-center p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose?.()}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`dialog w-full ${WIDTH[size]} max-h-[90dvh] flex flex-col outline-none`}>
         <div className={`px-6 pt-6 pb-4 ${icon ? 'text-center' : ''}`}>
           {icon && <Icon name={icon} className="text-secondary mb-4" />}
           <h2 id={titleId} className="text-headline-sm text-on-surface">{title}</h2>
         </div>
-        <div className="px-6 overflow-y-auto text-body-md text-on-surface-variant">{children}</div>
-        {actions && <fieldset disabled={busy} className="flex justify-end gap-2 px-6 pt-6 pb-6">{actions}</fieldset>}
+        {/* The padding keeps a first field's floating label from being clipped */}
+        <div className="px-6 pt-2 -mt-2 overflow-y-auto text-body-md text-on-surface-variant">{children}</div>
+        {actions && <fieldset disabled={busy} className="flex flex-wrap justify-end gap-2 px-6 pt-6 pb-6">{actions}</fieldset>}
       </div>
     </div>,
     document.body,
