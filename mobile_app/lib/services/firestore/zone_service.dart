@@ -65,10 +65,11 @@ class ZoneService {
     return Zone.fromDocument(doc);
   }
 
-  // modules: the node's fitted parts (Device.modules), copied onto the zone; null when removing it.
-  Future<void> updateZoneDevice(String zoneId, String? deviceId, {Map<String, bool>? modules}) async {
+  // modules, online: the node's fitted parts (Device.modules) and whether it's online, copied onto the zone; omit when removing it.
+  Future<void> updateZoneDevice(String zoneId, String? deviceId, {Map<String, bool>? modules, bool? online}) async {
     await _firestore.collection('zones').doc(zoneId).update({
       'deviceId': deviceId,
+      'deviceOnline': ?online,
       ...zoneModules(deviceId != null ? modules : null),
     });
   }

@@ -35,7 +35,7 @@ export default function GiveDeviceDialog({ device, users, onClose, onDone }) {
       if (zoneId) {
         await updateDoc(doc(db, 'zones', zoneId), camera
           ? { cameraDeviceId: device.id }
-          : { deviceId: device.id, ...zoneModules(device) })
+          : { deviceId: device.id, deviceOnline: device.status === 'online', ...zoneModules(device) })
         await updateDoc(doc(db, 'devices', device.id), { assignedZoneId: zoneId })
       }
       onDone()

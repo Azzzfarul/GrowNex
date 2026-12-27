@@ -107,6 +107,7 @@ class _OverviewTabState extends State<OverviewTab> {
         widget.zone.id,
         device.id,
         modules: device.modules,
+        online: device.status == 'online',
       );
       await DeviceService().assignDeviceToZone(device.id, widget.zone.id, userId);
     } catch (e) {

@@ -158,6 +158,7 @@ async function handleSensors(deviceId, payload) {
       latestHumid:     sensorFields.humidity,
       latestLight:     sensorFields.lightLevel,
       latestTimestamp: FieldValue.serverTimestamp(),
+      deviceOnline:    true,  // it just reported; a board assigned while online sends no new status message
       ...(alertSummary != null ? { status, alertSummary } : { status }),
     }),
 

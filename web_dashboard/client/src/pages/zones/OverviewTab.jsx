@@ -146,6 +146,7 @@ export default function OverviewTab({ zone }) {
     try {
       await updateDoc(doc(db, 'zones', zone.id), {
         deviceId: dev.id,
+        deviceOnline: dev.status === 'online',
         ...zoneModules(dev),
       })
       await setDoc(doc(db, 'devices', dev.id), {
