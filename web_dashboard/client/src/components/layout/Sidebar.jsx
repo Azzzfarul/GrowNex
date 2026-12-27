@@ -23,17 +23,17 @@ export default function Sidebar() {
   const dark = theme === 'dark'
   const underProfile = items.some((i) => i.inProfile && pathname.startsWith(i.to))
   return (
-    <aside className="shrink-0 sm:w-20 lg:w-64 sm:flex flex-col items-center lg:items-stretch sm:py-4 lg:px-3 sm:overflow-y-auto">
+    <aside className="shrink-0 sm:w-20 lg:w-64 sm:flex flex-col items-center lg:items-stretch sm:py-4 lg:px-3">
       <div className="h-12 shrink-0 hidden sm:flex items-center gap-2 lg:px-4 mb-6">
         <Icon name="eco" filled className="text-primary" size={28} />
         <span className="hidden lg:inline text-title-lg text-on-surface">GrowNex</span>
       </div>
 
-      <nav className="sm:flex-1 flex sm:flex-col sm:gap-3 lg:gap-1">
+      <nav className="sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:-m-1 sm:p-1 flex sm:flex-col sm:gap-3 lg:gap-1">
         {items.map(({ to, label, icon, inProfile }) => {
           const parent = to === '/profile' && underProfile  // highlighted for its sub-pages, on phones only
           return (
-            <NavLink key={to} to={to} className={`nav-item ${inProfile ? 'max-sm:hidden' : ''} ${parent ? 'max-sm:text-on-surface' : ''}`}>
+            <NavLink key={to} to={to} className={`nav-item sm:shrink-0 ${inProfile ? 'max-sm:hidden' : ''} ${parent ? 'max-sm:text-on-surface' : ''}`}>
               {({ isActive }) => (
                 <>
                   <span className={`nav-pill ${parent ? 'max-sm:bg-secondary-container max-sm:text-on-secondary-container' : ''}`}>
