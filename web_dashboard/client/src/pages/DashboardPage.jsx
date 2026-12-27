@@ -47,9 +47,9 @@ function StatTile({ icon, label, value, tone, selected, onClick }) {
     <button
       onClick={onClick}
       aria-pressed={selected}
-      className={`state-layer rounded-xl p-4 flex items-center gap-4 text-left transition-shadow ${value ? tone : 'bg-surface-container-high text-on-surface'} ${selected ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface' : ''}`}
+      className={`state-layer rounded-xl p-4 flex items-center gap-3 sm:gap-4 text-left transition-shadow ${value ? tone : 'bg-surface-container-high text-on-surface'} ${selected ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface' : ''}`}
     >
-      <span className="grid place-items-center w-12 h-12 rounded-full bg-surface/40"><Icon name={icon} filled /></span>
+      <span className="grid place-items-center w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-full bg-surface/40"><Icon name={icon} filled /></span>
       <div>
         <p className="text-headline-md leading-none">{value}</p>
         <p className="text-label-lg mt-1 opacity-90">{label}</p>
@@ -209,7 +209,7 @@ export default function DashboardPage() {
               ) : sorted.length === 0 ? (
                 <p className="text-body-md text-on-surface-variant">No zones here right now.</p>
               ) : (
-                <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3">
                   {sorted.map((zone) => <ZoneCard key={zone.id} zone={zone} />)}
                 </div>
               )}

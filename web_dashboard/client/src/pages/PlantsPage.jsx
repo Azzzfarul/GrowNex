@@ -158,7 +158,7 @@ export default function PlantsPage() {
               <EmptyState icon="search_off" title="No matching zones" body="Try a different filter or search." />
             )
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {filteredZones.map((z) => <ZoneTile key={z.id} z={z} plantCount={plantCounts[z.id] ?? 0} />)}
             </div>
           )}

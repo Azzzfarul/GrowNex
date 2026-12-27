@@ -19,6 +19,7 @@ const type = (size, lh, ls, weight = '400') => [size, { lineHeight: lh, letterSp
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: 'class',
+  future: { hoverOnlyWhenSupported: true },  // a tap would leave hover: styles on
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {

@@ -44,7 +44,7 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-[400px] max-w-[90vw] bg-surface-container rounded-2xl shadow-elevation-2 z-50 overflow-hidden animate-fade-in">
+        <div className="absolute right-0 mt-2 w-[400px] max-w-[calc(100vw-2rem)] bg-surface-container rounded-2xl shadow-elevation-2 z-50 overflow-hidden animate-fade-in">
           <div className="flex items-center justify-between pl-4 pr-2 h-14 border-b border-outline-variant">
             <p className="text-title-md text-on-surface">Notifications</p>
             {unreadCount > 0 && (
@@ -52,7 +52,7 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-[480px] overflow-y-auto py-1">
+          <div className="max-h-[min(480px,60dvh)] overflow-y-auto py-1">
             {items.length === 0 ? (
               <p className="text-body-md text-on-surface-variant text-center py-10">You’re all caught up.</p>
             ) : (

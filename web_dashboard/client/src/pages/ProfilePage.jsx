@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import {
   updateProfile,
@@ -247,7 +247,7 @@ function AiUsageCard() {
 }
 
 export default function ProfilePage() {
-  const { user, logout } = useAuth()
+  const { user, isAdmin, logout } = useAuth()
   const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
   const [username,       setUsername]       = useState(null)
@@ -291,6 +291,17 @@ export default function ProfilePage() {
             <button onClick={handleLogout} className="btn-outlined"><Icon name="logout" />Log out</button>
           </div>
         </section>
+
+        {/* On phones these two aren't in the navigation bar (components/layout/Sidebar.jsx) */}
+        <nav className="card py-2 sm:hidden" aria-label="More pages">
+          {[['/help', 'Help', 'support_agent'], ...(isAdmin ? [['/admin', 'Admin', 'admin_panel_settings']] : [])].map(([to, label, icon]) => (
+            <Link key={to} to={to} className="state-layer list-row">
+              <span className="list-icon"><Icon name={icon} /></span>
+              <span className="flex-1 text-body-lg text-on-surface">{label}</span>
+              <Icon name="chevron_right" className="text-on-surface-variant" />
+            </Link>
+          ))}
+        </nav>
 
         <div className="space-y-6 min-w-0">
           <section className="card py-2">

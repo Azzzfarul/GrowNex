@@ -28,7 +28,7 @@ function ToggleSetting({ icon, title, subtitle, value, onChange, busy, children 
         </div>
         <Switch checked={value} onChange={onChange} disabled={busy} label={title} />
       </div>
-      {value && <div className="grid gap-4 sm:grid-cols-3 mt-5 pl-14">{children}</div>}
+      {value && <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 mt-5 sm:pl-14">{children}</div>}
     </div>
   )
 }
@@ -460,8 +460,8 @@ export default function AutomationTab({ zone }) {
         )}
 
         {isDirty && (
-          <div className="sticky bottom-4 flex items-center gap-2 pl-5 pr-3 h-16 rounded-2xl bg-inverse-surface text-inverse-on-surface shadow-elevation-3 animate-fade-in">
-            <Icon name="edit" size={20} />
+          <div className="sticky bottom-4 flex items-center gap-2 pl-4 sm:pl-5 pr-3 h-16 rounded-2xl bg-inverse-surface text-inverse-on-surface shadow-elevation-3 animate-fade-in">
+            <Icon name="edit" size={20} className="max-sm:hidden" />
             <span className="flex-1 text-body-md">You have unsaved schedule changes</span>
             <button onClick={cancelTextConfig} className="btn-text text-inverse-primary">Cancel</button>
             <button onClick={saveTextConfig} className="btn-filled">Save</button>

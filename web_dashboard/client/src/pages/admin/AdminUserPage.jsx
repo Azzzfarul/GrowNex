@@ -90,7 +90,7 @@ export default function AdminUserPage() {
       <div className="card-outlined p-4 flex flex-wrap items-start gap-4">
         <div className="flex-1 min-w-0">
           <Link to="/admin/users" className="text-label-lg text-primary"><Icon name="arrow_back" /> Users</Link>
-          <p className="text-title-lg mt-1">{target.email}</p>
+          <p className="text-title-lg mt-1 max-sm:break-words">{target.email}</p>
           <p className="text-body-md text-on-surface-variant">
             {target.username || 'No name'} · joined {target.createdAt ? new Date(target.createdAt).toLocaleDateString() : '—'}
             {target.admin && ' · Admin'}{target.disabled && ' · Disabled'}

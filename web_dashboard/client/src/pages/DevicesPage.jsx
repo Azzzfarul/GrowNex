@@ -274,11 +274,14 @@ export default function DevicesPage() {
           <div className="card overflow-x-auto">
             <table className="table">
               <thead>
-                <tr><th>Device</th><th>Type</th><th>Zone</th><th>Status</th><th>Last seen</th><th className="w-12" /></tr>
+                <tr><th>Device</th><th className="max-sm:hidden">Type</th><th className="max-sm:hidden">Zone</th><th>Status</th><th className="max-sm:hidden">Last seen</th><th className="w-12 max-sm:hidden" /></tr>
               </thead>
               <tbody>
                 {shown.map((device) => {
                   const online = device.status === 'online'
+                  const type = TYPE_LABEL[device.deviceType] ?? 'Outdoor'
+                  const zone = zoneNames[device.assignedZoneId]
+                  const lastSeen = device.lastSync ? formatRelative(device.lastSync) : 'Never'
                   return (
                     <tr key={device.id} role="link" tabIndex={0}
                       onClick={() => navigate(`/devices/${device.id}`)}
@@ -291,18 +294,19 @@ export default function DevicesPage() {
                           <span className="min-w-0">
                             <span className="block text-body-lg text-on-surface">{device.deviceName}</span>
                             {device.deviceName !== device.id && <span className="block text-body-sm text-on-surface-variant font-mono">{device.id}</span>}
+                            <span className="sm:hidden block text-body-sm text-on-surface-variant">{[type, zone, device.lastSync && lastSeen].filter(Boolean).join(' · ')}</span>
                           </span>
                         </span>
                       </td>
-                      <td className="text-on-surface-variant">{TYPE_LABEL[device.deviceType] ?? 'Outdoor'}</td>
-                      <td className="text-on-surface-variant">{zoneNames[device.assignedZoneId] ?? '—'}</td>
+                      <td className="text-on-surface-variant max-sm:hidden">{type}</td>
+                      <td className="text-on-surface-variant max-sm:hidden">{zone ?? '—'}</td>
                       <td>
                         <span className={`tag ${online ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-highest text-on-surface-variant'}`}>
                           <Icon name={online ? 'wifi' : 'wifi_off'} />{online ? 'Online' : 'Offline'}
                         </span>
                       </td>
-                      <td className="text-on-surface-variant whitespace-nowrap">{device.lastSync ? formatRelative(device.lastSync) : 'Never'}</td>
-                      <td><Icon name="chevron_right" className="text-on-surface-variant" /></td>
+                      <td className="text-on-surface-variant whitespace-nowrap max-sm:hidden">{lastSeen}</td>
+                      <td className="max-sm:hidden"><Icon name="chevron_right" className="text-on-surface-variant" /></td>
                     </tr>
                   )
                 })}

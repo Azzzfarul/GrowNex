@@ -22,9 +22,10 @@ function LinkedDevice({ dev, icon, missing, onRemove, busy, children }) {
   if (dev === null) return <p className="text-body-md text-error">{missing}</p>
   const online = dev.status === 'online'
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-start sm:items-center gap-x-4 gap-y-2 max-sm:flex-wrap">
       <span className={`list-icon ${online ? '' : 'bg-surface-container-highest text-on-surface-variant'}`}><Icon name={icon} /></span>
-      <div className="flex-1 min-w-0">
+      {/* Phones: takes the rest of the row, so Unassign goes below */}
+      <div className="flex-1 min-w-0 max-sm:basis-[calc(100%-3.5rem)]">
         <p className="text-body-lg text-on-surface truncate">{dev.deviceName}</p>
         <p className={`flex items-center gap-1.5 text-body-sm ${online ? 'text-primary' : 'text-error'}`}>
           <span className={`w-2 h-2 rounded-full ${online ? 'bg-primary' : 'bg-error'}`} />{online ? 'Online' : 'Offline'}
@@ -32,7 +33,7 @@ function LinkedDevice({ dev, icon, missing, onRemove, busy, children }) {
         {children}
       </div>
       {onRemove && (
-        <button onClick={onRemove} disabled={busy} className="btn-text btn-sm text-error">
+        <button onClick={onRemove} disabled={busy} className="btn-text btn-sm text-error max-sm:ml-12">
           <Icon name="link_off" />{busy ? 'Removing…' : 'Unassign'}
         </button>
       )}

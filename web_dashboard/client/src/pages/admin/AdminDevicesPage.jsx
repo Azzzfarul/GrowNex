@@ -33,29 +33,36 @@ export default function AdminDevicesPage() {
       <div className="flex justify-end mb-2"><button onClick={refresh} className="btn-text"><Icon name="refresh" />Refresh</button></div>
       <div className="card overflow-x-auto">
         <table className="table">
-          <thead><tr><th>Board</th><th>Type</th><th>Owner</th><th>Zone</th><th>Status</th><th>Last seen</th><th /></tr></thead>
+          <thead><tr><th>Board</th><th className="max-sm:hidden">Type</th><th className="max-sm:hidden">Owner</th><th className="max-sm:hidden">Zone</th><th>Status</th><th className="max-sm:hidden">Last seen</th><th /></tr></thead>
           <tbody>
-            {data.devices.map(d => (
+            {data.devices.map(d => {
+              const owner = d.userId ? emailOf(d.userId) : 'Unclaimed'
+              const zone = data.zoneNames[d.assignedZoneId]
+              const lastSeen = d.lastSync ? formatRelative(d.lastSync) : '—'
+              return (
               <tr key={d.id} role="link" tabIndex={0} onClick={() => navigate(`/devices/${d.id}`)}
                 onKeyDown={e => e.key === 'Enter' && navigate(`/devices/${d.id}`)}>
                 <td>
                   <span className="block text-body-lg">{d.deviceName || d.id}</span>
                   {d.deviceName && d.deviceName !== d.id && <span className="block text-body-sm font-mono text-on-surface-variant">{d.id}</span>}
+                  <span className="sm:hidden block text-body-sm text-on-surface-variant break-all">{owner}</span>
+                  <span className="sm:hidden block text-body-sm text-on-surface-variant first-letter:uppercase">{[d.deviceType, zone, d.lastSync && lastSeen].filter(Boolean).join(' · ')}</span>
                 </td>
-                <td className="capitalize">{d.deviceType ?? '—'}</td>
-                <td>{d.userId ? emailOf(d.userId) : <span className="text-on-surface-variant">Unclaimed</span>}</td>
-                <td>{d.assignedZoneId ? data.zoneNames[d.assignedZoneId] ?? '—' : '—'}</td>
+                <td className="capitalize max-sm:hidden">{d.deviceType ?? '—'}</td>
+                <td className={`max-sm:hidden ${d.userId ? '' : 'text-on-surface-variant'}`}>{owner}</td>
+                <td className="max-sm:hidden">{zone ?? '—'}</td>
                 <td>{d.status === 'online' ? 'Online' : 'Offline'}</td>
-                <td>{d.lastSync ? formatRelative(d.lastSync) : '—'}</td>
+                <td className="max-sm:hidden">{lastSeen}</td>
                 <td>
                   {!d.userId && (
-                    <button onClick={e => { e.stopPropagation(); setGiving(d) }} className="btn-tonal btn-sm">
+                    <button onClick={e => { e.stopPropagation(); setGiving(d) }} className="btn-tonal btn-sm btn-compact">
                       <Icon name="person_add" />Give to customer
                     </button>
                   )}
                 </td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>

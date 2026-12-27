@@ -565,7 +565,7 @@ export default function PlantsTab({ zone }) {
         </button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {plants.map((p) => <PlantCard key={p.id} plant={p} zone={zone} onOpen={() => setSelected(p)} />)}
         <button
           onClick={() => setAdding(true)}

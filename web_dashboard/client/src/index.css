@@ -143,8 +143,10 @@
     pointer-events: none;
     transition: opacity 150ms;
   }
-  :is(.state-layer, .btn-filled, .btn-tonal, .btn-outlined, .btn-text, .btn-error, .btn-elevated, .icon-btn, .fab,
-      .chip, .tab, .nav-item, .segmented > button, .card-link, .menu-item):hover::before { opacity: 0.08; }
+  @media (hover: hover) {  /* on a touch screen :hover would stay on after a tap */
+    :is(.state-layer, .btn-filled, .btn-tonal, .btn-outlined, .btn-text, .btn-error, .btn-elevated, .icon-btn, .fab,
+        .chip, .tab, .nav-item, .segmented > button, .card-link, .menu-item):hover::before { opacity: 0.08; }
+  }
   :is(.state-layer, .btn-filled, .btn-tonal, .btn-outlined, .btn-text, .btn-error, .btn-elevated, .icon-btn, .fab,
       .chip, .tab, .nav-item, .segmented > button, .card-link, .menu-item):is(:focus-visible, :active)::before { opacity: 0.1; }
   :is(.state-layer, .btn-filled, .btn-tonal, .btn-outlined, .btn-text, .btn-error, .btn-elevated, .icon-btn,
@@ -174,6 +176,8 @@
   :is(.btn-filled, .btn-tonal, .btn-outlined, .btn-text, .btn-error, .btn-elevated) .icon { font-size: 18px; }
   :is(.btn-filled, .btn-tonal, .btn-outlined, .btn-error, .btn-elevated):has(> .icon:first-child) { @apply pl-4; }
   .btn-danger { @apply text-error border-outline-variant; }
+  /* Icon only on phones: a zero-size label is still read by screen readers */
+  .btn-compact, .header-actions > button { @apply max-sm:!w-10 max-sm:!px-0 max-sm:gap-0 max-sm:text-[0] max-sm:tracking-[0]; }
 
   /* ── Icon buttons: standard, filled, tonal, outlined ── */
   .icon-btn {
@@ -196,6 +200,7 @@
   .icon-btn[data-tip]:is(:hover, :focus-visible)::after { @apply opacity-100 delay-500; }
   /* Above the button, for buttons at the bottom of the window: a hidden tooltip below them still makes the page scroll */
   .icon-btn[data-tip].tip-up::after { @apply top-auto bottom-full mt-0 mb-1; }
+  @media (hover: none) { .icon-btn[data-tip]::after { display: none; } }
 
   /* ── FAB (extended on the drawer, icon-only in the rail) ── */
   .fab {
@@ -275,13 +280,16 @@
 
   /* ── Segmented button ── */
   .segmented { @apply inline-flex h-10 rounded-full border border-outline overflow-hidden; }
-  .segmented > button { @apply flex items-center gap-2 px-4 text-label-lg text-on-surface whitespace-nowrap; }
+  .segmented > button { @apply flex items-center gap-2 px-3 sm:px-4 text-label-lg text-on-surface whitespace-nowrap; }
   .segmented > button + button { @apply border-l border-outline; }
   .segmented > button[aria-pressed='true'] { @apply bg-secondary-container text-on-secondary-container; }
   .segmented .icon { font-size: 18px; }
 
   /* ── Primary tabs ── */
-  .tab { @apply flex items-center gap-2 h-12 px-4 text-title-sm text-on-surface-variant whitespace-nowrap; }
+  .tab {
+    @apply flex items-center gap-2 h-12 px-4 text-title-sm text-on-surface-variant whitespace-nowrap
+      max-sm:flex-1 max-sm:flex-col max-sm:justify-center max-sm:gap-0.5 max-sm:h-16 max-sm:px-1;  /* phones: tabs share the width */
+  }
   .tab .icon { font-size: 20px; }
   .tab[aria-selected='true'] { @apply text-primary; }
   .tab[aria-selected='true']::after {
@@ -320,8 +328,8 @@
 
   /* ── Data table ── */
   .table { @apply w-full text-body-md text-on-surface; }
-  .table th { @apply h-12 px-4 text-left text-label-lg text-on-surface-variant font-medium border-b border-outline-variant whitespace-nowrap; }
-  .table td { @apply h-14 px-4 border-b border-outline-variant; }
+  .table th { @apply h-12 px-3 sm:px-4 text-left text-label-lg text-on-surface-variant font-medium border-b border-outline-variant whitespace-nowrap; }
+  .table td { @apply h-14 px-3 sm:px-4 max-sm:py-2 border-b border-outline-variant; }
   .table tbody tr:last-child td { @apply border-b-0; }
   .table tbody tr { @apply transition-colors; }
   .table tbody tr[role='link'] { @apply cursor-pointer hover:bg-on-surface/[.04]; }
@@ -333,16 +341,16 @@
     @apply absolute inset-y-0 w-2/5 rounded-full bg-primary animate-progress-indeterminate;
   }
 
-  /* ── Navigation: rail below lg, standard drawer from lg up (components/layout/Sidebar.jsx).
+  /* ── Navigation: bottom bar on phones, rail below lg, standard drawer from lg up (components/layout/Sidebar.jsx).
      The state layer sits on the pill in the rail and on the whole item in the drawer. ── */
-  .nav-item { @apply flex flex-col items-center gap-1 text-label-md text-on-surface-variant; }
+  .nav-item { @apply flex flex-col items-center gap-1 text-label-md text-on-surface-variant max-sm:flex-1 max-sm:min-w-0 max-sm:justify-center max-sm:h-16; }
   .nav-item.active { @apply text-on-surface; }
   .nav-item::before { display: none; }
   .nav-pill { @apply relative grid place-items-center w-14 h-8 rounded-full; }
   .nav-pill::before {
     content: ''; @apply absolute inset-0 rounded-full bg-current opacity-0 transition-opacity;
   }
-  .nav-item:hover .nav-pill::before { opacity: 0.08; }
+  @media (hover: hover) { .nav-item:hover .nav-pill::before { opacity: 0.08; } }
   .nav-item.active .nav-pill { @apply bg-secondary-container text-on-secondary-container; }
   @screen lg {
     .nav-item { @apply flex-row gap-3 h-14 pl-4 pr-6 rounded-full text-label-lg; }
