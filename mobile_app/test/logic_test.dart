@@ -434,6 +434,18 @@ void moreTests() {
         {'irrigationActive': false});
   });
 
+  test("assigning a board: its online state and parts, none of the last board's readings", () {
+    expect(zoneBoard('ESP32-A', {'status': 'online', 'hasLightingModule': true}), {
+      'deviceId': 'ESP32-A', 'deviceOnline': true,
+      'latestTemp': null, 'latestHumid': null, 'latestLight': null, 'latestMoisture': null, 'latestTimestamp': null,
+      'status': 'unknown', 'alertSummary': null,
+      'hasIrrigation': true, 'hasFertilizer': false, 'hasLight': true,
+      'hasMoistureSensor': true, 'hasClimateSensor': true, 'hasLightSensor': true,
+    });
+    expect(zoneBoard('ESP32-A', {'status': 'offline'})['deviceOnline'], isFalse);
+    expect(zoneBoard('ESP32-A', {})['deviceOnline'], isFalse);
+  });
+
   test('a zone without a sensor shows and scores nothing for it', () {
     const s = (moisture: false, climate: true, light: false);
     expect(notMeasuredText(s), 'Not measured: light, soil moisture');

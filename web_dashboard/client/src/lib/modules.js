@@ -18,6 +18,16 @@ export const modulesOf = (d) => Object.fromEntries(MODULES.map((m) => [m.key, d?
 export const zoneModules = (d) =>
   Object.fromEntries(MODULES.map((x) => [x.zoneKey, d ? modulesOf(d)[x.key] : x.group === 'Sensors']))
 
+// The zone fields written when device doc d becomes its sensor node. The last board's readings and
+// status are cleared: with the new board online they would show as live until its first reading.
+export const zoneBoard = (id, d) => ({
+  deviceId: id,
+  deviceOnline: d.status === 'online',
+  latestTemp: null, latestHumid: null, latestLight: null, latestMoisture: null, latestTimestamp: null,
+  status: 'unknown', alertSummary: null,
+  ...zoneModules(d),
+})
+
 // Pumps and light switched off for parts the board no longer has, so a running one stops.
 export const offForRemoved = (mods) =>
   Object.fromEntries(MODULES.filter((m) => m.active && mods[m.key] === false).map((m) => [m.active, false]))

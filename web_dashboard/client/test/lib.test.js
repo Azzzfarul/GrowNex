@@ -7,7 +7,7 @@ import { plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/p
 import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
-import { modulesOf, zoneModules, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
+import { modulesOf, zoneModules, zoneBoard, offForRemoved, notMeasuredText, maskReadings } from '../src/lib/modules.js'
 import { canManageZone, isVisitingAdmin, withZone, overviewCounts, zonesWithout } from '../src/lib/admin.js'
 import { awaitingReply, notificationPath, sortRequests } from '../src/lib/support.js'
 
@@ -348,6 +348,17 @@ test('module defaults: new switches fitted, light and fertilizer absent; zone co
   // removing the node: no actuators, sensors back to their default
   assert.deepEqual(zoneModules(null), { hasIrrigation: false, hasFertilizer: false, hasLight: false, hasMoistureSensor: true, hasClimateSensor: true, hasLightSensor: true })
   assert.deepEqual(offForRemoved({ hasIrrigationModule: false, hasLightingModule: true, hasMoistureSensor: false }), { irrigationActive: false })
+})
+
+test('assigning a board: its online state and parts, none of the last board\'s readings', () => {
+  assert.deepEqual(zoneBoard('ESP32-A', { status: 'online', hasLightingModule: true }), {
+    deviceId: 'ESP32-A', deviceOnline: true,
+    latestTemp: null, latestHumid: null, latestLight: null, latestMoisture: null, latestTimestamp: null,
+    status: 'unknown', alertSummary: null,
+    hasIrrigation: true, hasFertilizer: false, hasLight: true, hasMoistureSensor: true, hasClimateSensor: true, hasLightSensor: true,
+  })
+  assert.equal(zoneBoard('ESP32-A', { status: 'offline' }).deviceOnline, false)
+  assert.equal(zoneBoard('ESP32-A', {}).deviceOnline, false)
 })
 
 test('a zone without a sensor shows and scores nothing for it', () => {

@@ -5,11 +5,11 @@ import Dialog from './ui/Dialog'
 import TextField from './ui/TextField'
 import Icon from './ui/Icon'
 import { zonesWithout } from '../lib/admin'
-import { zoneModules } from '../lib/modules'
+import { assignBoard } from '../lib/assignBoard'
 
 // An admin gives an unclaimed board to a customer and, optionally, puts it in one of their zones.
-// Order matters for the security rules: the board becomes the customer's first, then the zone may
-// point at it, then the board at the zone.
+// Order matters for the security rules: the board becomes the customer's first; only then may
+// the zone point at it and the board at the zone.
 export default function GiveDeviceDialog({ device, users, onClose, onDone }) {
   const camera = device.deviceType === 'camera'
   const [ownerUid, setOwnerUid] = useState('')
@@ -32,11 +32,11 @@ export default function GiveDeviceDialog({ device, users, onClose, onDone }) {
     setError(null)
     try {
       await updateDoc(doc(db, 'devices', device.id), { userId: ownerUid })
-      if (zoneId) {
-        await updateDoc(doc(db, 'zones', zoneId), camera
-          ? { cameraDeviceId: device.id }
-          : { deviceId: device.id, deviceOnline: device.status === 'online', ...zoneModules(device) })
+      if (zoneId && camera) {
+        await updateDoc(doc(db, 'zones', zoneId), { cameraDeviceId: device.id })
         await updateDoc(doc(db, 'devices', device.id), { assignedZoneId: zoneId })
+      } else if (zoneId) {
+        await assignBoard(zoneId, device.id)
       }
       onDone()
     } catch (err) {
