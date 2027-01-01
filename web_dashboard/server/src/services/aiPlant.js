@@ -16,13 +16,16 @@ const LIGHT = ['low', 'medium', 'high']
 
 // ── Feature 1: plant profile from species ───────────────────────────────────
 
+// No example species next to commonName: the model copied the example for plants it knew less well.
+// Naming the botanical species first keeps it on the plant a photo identification saved.
 export function buildPlantProfileMessages({ species, zoneType }) {
   const context = zoneType === 'outdoor' ? 'an outdoor bed' : 'an indoor controlled grow'
   const system = [
     'You are a horticulture assistant. Given a plant species, return its typical preferred',
     `growing conditions for ${context}, as STRICT JSON only (no markdown):`,
     '{',
-    '  "commonName": string,          // REQUIRED, never empty — the common name you interpreted the input as (e.g. "Tulip", "Golden barrel cactus")',
+    '  "scientificName": string,      // REQUIRED, decide this first: the accepted botanical name (genus and species) of exactly the plant in the input',
+    '  "commonName": string,          // REQUIRED, never empty: the usual English name of that scientificName; if you are not sure of one, repeat the scientificName',
     '  "confidence": "high"|"low",    // "low" if the species is ambiguous or unfamiliar',
     '  "preferredMoistureMin": number, "preferredMoistureMax": number,   // soil moisture %, capacitive probe in potting soil',
     '  "preferredHumidityMin": number, "preferredHumidityMax": number,   // relative humidity %',
@@ -32,8 +35,11 @@ export function buildPlantProfileMessages({ species, zoneType }) {
     '                                 //   watering habit, light placement, feeding, humidity/temp',
     '                                 //   quirks, common mistakes, and a seasonal note. Grower-friendly.',
     '}',
-    'Assume a mature, vegetative plant. If the common name is ambiguous (e.g. "pepper", "mint",',
-    '"sage", "lily"), pick the most common cultivated interpretation and say which in commonName.',
+    'Assume a mature, vegetative plant. The input is a botanical name (often from a photo identification), or a common',
+    'name in any language. A botanical name is exact: answer for that species (or its current synonym), never for a',
+    'better-known relative or a plant with a similar name. If you don\'t know the species, use what is typical of its',
+    'genus and set confidence to "low". If a common name is ambiguous (e.g. "pepper", "mint", "sage", "lily"), pick',
+    'the most common cultivated interpretation.',
   ].join('\n')
 
   const user = JSON.stringify({ species, zoneType: zoneType ?? 'indoor' })
@@ -59,9 +65,14 @@ export function validatePlantProfile(obj, { species } = {}) {
 
   if (mMin == null && hMin == null && tMin == null) throw new Error('AI plant profile has no usable ranges')
 
+  const common = str(obj?.commonName, 60) ?? (species ? titleCase(species).slice(0, 60) : null)
+  const scientific = str(obj?.scientificName, 80)
+
   return {
     profile: {
-      commonName: str(obj?.commonName, 60) ?? (species ? titleCase(species).slice(0, 60) : null),
+      // Both names, as the apps show it ("Interpreted as …"): one plant has many common names, so
+      // only the botanical one tells the user whether the AI judged the right species.
+      commonName: scientific && common && scientific.toLowerCase() !== common.toLowerCase() ? `${common} (${scientific})` : common,
       confidence: obj?.confidence === 'low' ? 'low' : 'high',
       preferredMoistureMin: mMin, preferredMoistureMax: mMax,
       preferredHumidityMin: hMin, preferredHumidityMax: hMax,
