@@ -311,6 +311,16 @@ test('validatePlantProfile clamps ranges and rejects unusable output', () => {
   assert.equal(profile.commonName, 'Sweet Basil')
 })
 
+test('validatePlantProfile names the botanical species the AI judged', () => {
+  const named = (commonName, scientificName) => validatePlantProfile({
+    commonName, scientificName, preferredMoistureMin: 5, preferredMoistureMax: 15,
+  }, { species: 'mammillaria elongata' }).profile.commonName
+  assert.equal(named('Ladyfinger Cactus', 'Mammillaria elongata'), 'Ladyfinger Cactus (Mammillaria elongata)')
+  assert.equal(named('Aloe vera', 'Aloe Vera'), 'Aloe vera')
+  assert.equal(named(undefined, 'Mammillaria elongata'), 'Mammillaria Elongata')
+  assert.equal(named('Ladyfinger Cactus', 42), 'Ladyfinger Cactus')
+})
+
 // ── Bridge schedule parsers: the string formats are a contract with both clients ──
 
 test('schedule strings become the right cron expressions', () => {
