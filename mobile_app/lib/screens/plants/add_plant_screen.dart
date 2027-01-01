@@ -113,7 +113,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> with PlantConditionsFor
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final plant = Plant(
+    Plant fromForm() => Plant(
       id: PlantService().newPlantRef().id,
       zoneId: widget.zoneId,
       plantName: _nameCtrl.text.trim().isEmpty ? speciesCtrl.text.trim() : _nameCtrl.text.trim(),
@@ -129,8 +129,9 @@ class _AddPlantScreenState extends State<AddPlantScreen> with PlantConditionsFor
       notes: (aiCareNotes != null && aiCareNotes!.trim().isNotEmpty) ? aiCareNotes!.trim() : null,
       createdAt: DateTime.now(),
     );
-    if (!hasConditions(plant) && !await _confirmNoConditions()) return;
+    if (!hasConditions(fromForm()) && !await _confirmNoConditions()) return;
     if (!mounted) return;
+    final plant = fromForm();  // read again: a Suggest may have answered behind the dialog
 
     setState(() => _loading = true);
     try {

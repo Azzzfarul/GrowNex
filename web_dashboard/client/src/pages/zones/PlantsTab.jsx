@@ -65,7 +65,8 @@ function ConditionFields({ prefs, onChange }) {
   )
 }
 // AI conditions for a species, for the add and edit forms. onProfile(conditions, careNotes) only
-// gets the latest request's answer: an older one would fill in another plant's conditions.
+// gets the latest request's answer: an older one would fill in another plant's conditions. A range the
+// AI left out is null, and must not keep what an earlier Suggest filled in for another species.
 function usePlantSuggest(zone, onProfile) {
   const { user } = useAuth()
   const [aiLoading, setAiLoading] = useState(false)
@@ -84,7 +85,7 @@ function usePlantSuggest(zone, onProfile) {
       })
       if (seq !== seqRef.current) return
       if (profile) {
-        onProfile(Object.fromEntries(PREF_KEYS.filter((k) => profile[k] != null).map((k) => [k, profile[k]])), profile.careNotes)
+        onProfile(Object.fromEntries(PREF_KEYS.map((k) => [k, profile[k] ?? null])), profile.careNotes)
         setAiMeta({
           source,
           commonName: profile.commonName ?? null,
@@ -136,7 +137,7 @@ function AddPlantModal({ zone, onClose }) {
   const [loading,      setLoading]     = useState(false)
   const [warnNoPrefs,  setWarnNoPrefs] = useState(false)
   const { aiLoading, aiMeta, suggest, reset: resetSuggest } = usePlantSuggest(zone, (conditions) => {
-    setPrefs((p) => ({ ...p, ...conditions }))
+    setPrefs(conditions)
     setShowPrefs(true)
   })
   const [zonesById,    setZonesById]   = useState(null)   // { zid: { zone, plants } } for the fit hint
@@ -226,13 +227,7 @@ function AddPlantModal({ zone, onClose }) {
         plantName:  name.trim() || species.trim(),
         species:    species.trim(),
         status:     'healthy',
-        preferredMoistureMin:     prefs.preferredMoistureMin    ?? null,
-        preferredMoistureMax:     prefs.preferredMoistureMax    ?? null,
-        preferredHumidityMin:     prefs.preferredHumidityMin    ?? null,
-        preferredHumidityMax:     prefs.preferredHumidityMax    ?? null,
-        preferredTemperatureMin:  prefs.preferredTemperatureMin ?? null,
-        preferredTemperatureMax:  prefs.preferredTemperatureMax ?? null,
-        preferredLightCondition:  prefs.preferredLightCondition ?? null,
+        ...Object.fromEntries(PREF_KEYS.map((k) => [k, prefs[k] ?? null])),
         notes: aiMeta?.careNotes ?? null,
         photoUrl: null,
         createdAt: serverTimestamp(),
@@ -413,7 +408,9 @@ export function PlantDetailModal({ plant: initial, zone, onClose }) {
   const [notes,   setNotes]   = useState(plant.notes ?? '')
   const [prefs,   setPrefs]   = useState(Object.fromEntries(PREF_KEYS.map((k) => [k, plant[k] ?? null])))
   const { aiLoading, aiMeta, suggest, reset: resetSuggest } = usePlantSuggest(zone, (conditions, careNotes) => {
-    setPrefs((p) => ({ ...p, ...conditions }))
+    // Same species as saved: a range the AI left out keeps its saved value
+    const saved = species.trim() === plant.species ? plant : {}
+    setPrefs(Object.fromEntries(PREF_KEYS.map((k) => [k, conditions[k] ?? saved[k] ?? null])))
     if (careNotes) setNotes((n) => n.trim() ? n : careNotes)  // never over the user's own notes
     setSaved(false)
   })

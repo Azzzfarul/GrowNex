@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../models/plant_model.dart';
 import '../../services/ai_summary_service.dart';
 import '../../theme.dart';
 
@@ -36,8 +37,23 @@ mixin PlantConditionsForm<T extends StatefulWidget> on State<T> {
     super.dispose();
   }
 
-  /// Fills in the conditions for the typed species. [onCareNotes] gets the AI's care tips.
-  Future<void> suggestConditions(String zoneType, {void Function(String)? onCareNotes}) async {
+  /// Fills in an AI profile. A range it left out must not keep what an earlier Suggest filled in for
+  /// another species: it's cleared, or back to the [saved] plant's value if that's the same species.
+  void applyProfile(Map<String, dynamic> p, {Plant? saved}) {
+    final old = saved?.species == speciesCtrl.text.trim() ? saved : null;
+    void fill(TextEditingController c, dynamic v, num? old) => c.text = (v is num ? v : old)?.toString() ?? '';
+    fill(moistureMinCtrl, p['preferredMoistureMin'], old?.preferredMoistureMin);
+    fill(moistureMaxCtrl, p['preferredMoistureMax'], old?.preferredMoistureMax);
+    fill(humidityMinCtrl, p['preferredHumidityMin'], old?.preferredHumidityMin);
+    fill(humidityMaxCtrl, p['preferredHumidityMax'], old?.preferredHumidityMax);
+    fill(tempMinCtrl, p['preferredTemperatureMin'], old?.preferredTemperatureMin);
+    fill(tempMaxCtrl, p['preferredTemperatureMax'], old?.preferredTemperatureMax);
+    final light = p['preferredLightCondition'];
+    lightCondition = ['low', 'medium', 'high'].contains(light) ? light as String : old?.preferredLightCondition;
+  }
+
+  /// Suggests conditions for the typed species. [onCareNotes] gets the AI's care tips.
+  Future<void> suggestConditions(String zoneType, {Plant? saved, void Function(String)? onCareNotes}) async {
     final species = speciesCtrl.text.trim();
     if (species.length < 3) return;
     final seq = ++_suggestSeq;
@@ -52,15 +68,7 @@ mixin PlantConditionsForm<T extends StatefulWidget> on State<T> {
         aiSource = res.source;
         aiReason = res.reason;
         if (p != null) {
-          void fill(TextEditingController c, dynamic v) { if (v is num) c.text = v.toString(); }
-          fill(moistureMinCtrl, p['preferredMoistureMin']);
-          fill(moistureMaxCtrl, p['preferredMoistureMax']);
-          fill(humidityMinCtrl, p['preferredHumidityMin']);
-          fill(humidityMaxCtrl, p['preferredHumidityMax']);
-          fill(tempMinCtrl, p['preferredTemperatureMin']);
-          fill(tempMaxCtrl, p['preferredTemperatureMax']);
-          final light = p['preferredLightCondition'];
-          if (light is String && ['low', 'medium', 'high'].contains(light)) lightCondition = light;
+          applyProfile(p, saved: saved);
           aiCommonName = p['commonName'] as String?;
           aiConfidence = (p['confidence'] as String?) ?? 'high';
           aiCareNotes = p['careNotes'] as String?;

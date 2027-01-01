@@ -347,12 +347,16 @@ export default function AnalyticsPage() {
     }
   }
 
-  // Its details may have been saved (or the plant removed): read that one plant again
+  // Its details may have been saved (or the plant removed): read that one plant again. If it changed,
+  // the AI analysis was made for the old plants, so drop it and look for a saved one again.
   async function closePlant() {
-    const { id } = editing
+    const { id, ...before } = editing
     setEditing(null)
     try {
       const snap = await getDoc(doc(db, 'plants', id))
+      if (JSON.stringify(snap.data()) === JSON.stringify(before)) return
+      loadSeq.current++
+      setLoadedFor(l => l && { ...l })
       setPlants(ps => ps.flatMap(p => p.id !== id ? [p] : snap.exists() ? [{ id, ...snap.data() }] : []))
     } catch (e) {
       console.error('Plant reload failed:', e)

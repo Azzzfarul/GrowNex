@@ -304,18 +304,29 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   Zone? _zoneOf(Plant p) => _zones.where((z) => z.id == p.zoneId).firstOrNull;
 
-  /// Opens a plant to set its conditions, then reads that one plant again.
+  /// Opens a plant to set its conditions, then reads that one plant again. If it changed, the AI
+  /// analysis was made for the old plants, so it's dropped and a saved one looked for again.
   Future<void> _openPlant(Plant p) async {
     final zone = _zoneOf(p);
     await Navigator.push(context, MaterialPageRoute(
         builder: (_) => PlantDetailScreen(plant: p, currentMoisture: zone?.latestMoisture, zone: zone)));
     try {
       final d = await _db.collection('plants').doc(p.id).get();
-      if (!mounted) return;
+      final now = d.exists ? Plant.fromMap(d.id, d.data()!) : null;
+      if (!mounted || '${now?.toMap()}' == '${p.toMap()}') return;
       setState(() => _plants = [
             for (final x in _plants)
-              if (x.id != p.id) x else if (d.exists) Plant.fromMap(d.id, d.data()!),
+              if (x.id != p.id) x else ?now,
           ]);
+      if (_loadingReadings) return;  // a full reload is already on its way
+      final seq = ++_fetchSeq;
+      setState(() {
+        _ai = null;
+        _aiError = null;
+        _aiLoading = false;
+        _applied = {};
+      });
+      _loadAiSummaries(seq, cacheOnly: true);
     } catch (e) {
       debugPrint('Plant reload failed: $e');
     }

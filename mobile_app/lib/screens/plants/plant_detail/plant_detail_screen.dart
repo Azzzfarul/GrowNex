@@ -312,7 +312,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> with PlantConditi
   }
 
   // Care tips only go into empty notes, never over the user's own
-  Future<void> _suggest() => suggestConditions(widget.zone?.zoneType ?? 'indoor', onCareNotes: (tips) {
+  Future<void> _suggest() => suggestConditions(widget.zone?.zoneType ?? 'indoor', saved: _plant, onCareNotes: (tips) {
         if (_notesCtrl.text.trim().isEmpty) _notesCtrl.text = tips;
       });
 
