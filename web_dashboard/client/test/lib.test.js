@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { zoneBucket, metricStats, formatMetricStats, flattenDailyStats, buildChartData, describeTrend, buildOverviewSummary, moistureBucketSeries, healthScoreForPlant, generateInsights, plantStatus } from '../src/lib/analytics.js'
-import { plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/plantHealth.js'
+import { hasConditions, plantHealth, plantHealthSummary, compliancePercent } from '../src/lib/plantHealth.js'
 import { plantZoneFit, zoneFitHint } from '../src/lib/zoneFit.js'
 import { scheduleList, upsertSchedule, upsertWatering, wateringLabel } from '../src/lib/schedules.js'
 import { fixRows, fixUpdate, settingsChanged } from '../src/lib/automationFix.js'
@@ -150,6 +150,15 @@ test('old slot fields on plants, zones and history are ignored', () => {
     [{ moisture: 50, soilMoisture2: 90 }, { moisture: 10, soilMoisture2: 90 }])
   assert.equal(h.metrics.moisture.compliance, 50)
   assert.equal(h.metrics.moisture.latest, 50)
+})
+
+test('hasConditions needs one complete range; light alone is not enough', () => {
+  assert.equal(hasConditions({}), false)
+  assert.equal(hasConditions({ preferredMoistureMin: 40, preferredTemperatureMax: 30, preferredLightCondition: 'high' }), false)
+  assert.equal(hasConditions({ preferredHumidityMin: 0, preferredHumidityMax: 60 }), true)  // 0 is a value
+  const h = plantHealth({}, { latestMoisture: 50, latestTemp: 25 }, [{ moisture: 50, temperature: 25 }])
+  assert.equal(h.score, null)
+  assert.equal(plantHealthSummary(h), 'Set preferred conditions to get a score.')
 })
 
 test('plantHealth with no readings says it is waiting', () => {

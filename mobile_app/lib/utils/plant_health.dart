@@ -13,6 +13,12 @@ typedef MetricHealth = ({
 });
 typedef PlantHealthResult = ({int? score, Map<String, MetricHealth> metrics});
 
+/// Whether a plant can be judged at all: at least one complete range. Light isn't scored.
+bool hasConditions(Plant p) =>
+    (p.preferredMoistureMin != null && p.preferredMoistureMax != null) ||
+    (p.preferredHumidityMin != null && p.preferredHumidityMax != null) ||
+    (p.preferredTemperatureMin != null && p.preferredTemperatureMax != null);
+
 double? _compliancePercent(
   List<SensorReading> readings,
   num? Function(SensorReading) selector,
@@ -95,6 +101,8 @@ String plantHealthSummary(PlantHealthResult h) {
 
 String _plantHealthText(PlantHealthResult h) {
   if (h.score == null) {
+    final states = h.metrics.values.map((m) => m.state);
+    if (states.contains('no-range') && !states.contains('no-data')) return 'Set preferred conditions to get a score.';
     return h.metrics.values.any((m) => m.state == 'no-data')
         ? 'Waiting for readings.'
         : 'No readings for this plant yet.';

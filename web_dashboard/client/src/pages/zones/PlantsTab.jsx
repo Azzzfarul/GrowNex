@@ -13,7 +13,7 @@ import { useAuth } from '../../context/AuthContext'
 import { fetchPlantProfile, identifyPlant, aiFallbackMessage } from '../../lib/aiSummary'
 import AiQuotaNote from '../../components/AiQuotaNote'
 import { zoneFitHint } from '../../lib/zoneFit'
-import { plantHealth, plantHealthSummary } from '../../lib/plantHealth'
+import { hasConditions, plantHealth, plantHealthSummary } from '../../lib/plantHealth'
 import { scoreBadge, plantStatus } from '../../lib/analytics'
 import { fetchZoneStats } from '../../lib/zoneStats'
 import { uploadPlantPhoto, removePlantPhoto, removePlantPhotoFile } from '../../lib/photoUpload'
@@ -21,6 +21,10 @@ import { deletePlantDiagnoses } from '../../lib/diagnosisApi'
 import PlantDiagnosisCard from '../../components/PlantDiagnosisCard'
 
 const LIGHT_OPTIONS = ['', 'low', 'medium', 'high']
+const PREF_KEYS = [
+  'preferredMoistureMin', 'preferredMoistureMax', 'preferredHumidityMin', 'preferredHumidityMax',
+  'preferredTemperatureMin', 'preferredTemperatureMax', 'preferredLightCondition',
+]
 
 const ZONE_HINT_REASON = {
   temperature: 'needs a different temperature range than',
@@ -60,6 +64,66 @@ function ConditionFields({ prefs, onChange }) {
     </div>
   )
 }
+// AI conditions for a species, for the add and edit forms. onProfile(conditions, careNotes) only
+// gets the latest request's answer: an older one would fill in another plant's conditions.
+function usePlantSuggest(zone, onProfile) {
+  const { user } = useAuth()
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiMeta,    setAiMeta]    = useState(null)   // { source, commonName, confidence, careNotes }
+  const seqRef = useRef(0)
+
+  async function suggest(species) {
+    if (species.trim().length < 3 || !user) return
+    const seq = ++seqRef.current
+    setAiLoading(true)
+    setAiMeta(null)
+    try {
+      const { source, reason, profile } = await fetchPlantProfile(await user.getIdToken(), {
+        species: species.trim(),
+        zoneType: zone?.zoneType ?? 'indoor',
+      })
+      if (seq !== seqRef.current) return
+      if (profile) {
+        onProfile(Object.fromEntries(PREF_KEYS.filter((k) => profile[k] != null).map((k) => [k, profile[k]])), profile.careNotes)
+        setAiMeta({
+          source,
+          commonName: profile.commonName ?? null,
+          confidence: profile.confidence ?? 'high',
+          careNotes: profile.careNotes ?? null,
+        })
+      } else {
+        setAiMeta({ source: 'fallback', reason })
+      }
+    } finally {
+      if (seq === seqRef.current) setAiLoading(false)
+    }
+  }
+
+  // The species was edited: an answer still on its way is for the old one
+  function reset() { seqRef.current++; setAiMeta(null); setAiLoading(false) }
+
+  return { aiLoading, aiMeta, suggest, reset }
+}
+
+// What the last Suggest did, or null before one
+function suggestResult(aiMeta, notesAdded) {
+  if (!aiMeta) return null
+  if (aiMeta.reason === 'limit') return <span className="text-error">{aiFallbackMessage('limit')} Enter the conditions manually.</span>
+  if (aiMeta.source === 'fallback' || aiMeta.source === 'error') return 'Couldn’t fetch suggestions. Enter the conditions manually.'
+  return <>
+    {aiMeta.commonName && <>Interpreted as <span className="font-medium text-on-surface">{aiMeta.commonName}</span>. </>}
+    {aiMeta.confidence === 'low' && <span className="text-warning">Low-confidence guess, so double-check these. </span>}
+    {aiMeta.careNotes && notesAdded && 'Care tips added to Notes. '}
+  </>
+}
+
+function SuggestButton({ species, aiLoading, onClick }) {
+  return (
+    <button type="button" onClick={onClick} disabled={aiLoading || species.trim().length < 3} className="btn-tonal btn-sm">
+      <Icon name="auto_awesome" />{aiLoading ? 'Thinking…' : 'Suggest'}
+    </button>
+  )
+}
 
 /* ── Add Plant Modal ─────────────────────────────────────────────────── */
 function AddPlantModal({ zone, onClose }) {
@@ -70,15 +134,17 @@ function AddPlantModal({ zone, onClose }) {
   const [prefs,        setPrefs]       = useState({})
   const [errors,       setErrors]      = useState({})
   const [loading,      setLoading]     = useState(false)
-  const [aiLoading,    setAiLoading]   = useState(false)
-  const [aiMeta,       setAiMeta]      = useState(null)   // { source, commonName, confidence, careNotes }
+  const [warnNoPrefs,  setWarnNoPrefs] = useState(false)
+  const { aiLoading, aiMeta, suggest, reset: resetSuggest } = usePlantSuggest(zone, (conditions) => {
+    setPrefs((p) => ({ ...p, ...conditions }))
+    setShowPrefs(true)
+  })
   const [zonesById,    setZonesById]   = useState(null)   // { zid: { zone, plants } } for the fit hint
   const [hintDismissed, setHintDismissed] = useState(false)
   const [photoFile,    setPhotoFile]   = useState(null)
   const [photoPreview, setPhotoPreview] = useState(null)
   const [idLoading,    setIdLoading]   = useState(false)
   const [idResult,     setIdResult]    = useState(null)   // { results } | { error } from identifyPlant
-  const suggestSeq = useRef(0)  // only the latest Suggest's answer is applied
 
   function handlePhotoPick(e) {
     const file = e.target.files?.[0]
@@ -98,13 +164,7 @@ function AddPlantModal({ zone, onClose }) {
 
   // The one line under the species tools: the latest result, or how to use them
   function speciesHelper() {
-    if (aiMeta?.reason === 'limit') return <span className="text-error">{aiFallbackMessage('limit')} Enter the conditions manually.</span>
-    if (aiMeta?.source === 'fallback' || aiMeta?.source === 'error') return 'Couldn’t fetch suggestions. Enter the conditions manually.'
-    if (aiMeta) return <>
-      {aiMeta.commonName && <>Interpreted as <span className="font-medium text-on-surface">{aiMeta.commonName}</span>. </>}
-      {aiMeta.confidence === 'low' && <span className="text-warning">Low-confidence guess, so double-check these. </span>}
-      {aiMeta.careNotes && 'Care tips added to Notes.'}
-    </>
+    if (aiMeta) return suggestResult(aiMeta, true)
     if (idResult?.error) return <span className="text-error">{idResult.error}</span>
     if (idResult?.results?.length === 0) return 'No match. Try a closer, well-lit photo of a leaf or flower.'
     if (idResult?.results?.length) {
@@ -119,7 +179,7 @@ function AddPlantModal({ zone, onClose }) {
   function pickMatch(m) {
     setSpecies(m.species)
     if (!name.trim() && m.commonName) setName(m.commonName)
-    suggestConditions(m.species)
+    suggest(m.species)
   }
 
   // Load the user's other zones (own and shared) + their plants once — for the wrong-zone hint
@@ -138,36 +198,6 @@ function AddPlantModal({ zone, onClose }) {
     return () => { cancelled = true }
   }, [user])
 
-  async function suggestConditions(sp = species) {
-    if (sp.trim().length < 3 || !user) return
-    const seq = ++suggestSeq.current
-    setAiLoading(true)
-    setAiMeta(null)
-    try {
-      const { source, reason, profile } = await fetchPlantProfile(await user.getIdToken(), {
-        species: sp.trim(),
-        zoneType: zone.zoneType ?? 'indoor',
-      })
-      // A newer pick, Suggest or edit of the species replaced this one: its answer would
-      // save another plant's conditions under this species
-      if (seq !== suggestSeq.current) return
-      if (profile) {
-        setPrefs((p) => ({ ...p, ...profile }))
-        setShowPrefs(true)
-        setAiMeta({
-          source,
-          commonName: profile.commonName ?? null,
-          confidence: profile.confidence ?? 'high',
-          careNotes: profile.careNotes ?? null,
-        })
-      } else {
-        setAiMeta({ source: 'fallback', reason })
-      }
-    } finally {
-      if (seq === suggestSeq.current) setAiLoading(false)
-    }
-  }
-
   const zoneHint = (!hintDismissed && zonesById && (prefs.preferredTemperatureMin != null || prefs.preferredMoistureMin != null))
     ? zoneFitHint(prefs, zone.id, zonesById)
     : null
@@ -178,10 +208,16 @@ function AddPlantModal({ zone, onClose }) {
     return e
   }
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault()
     const errs = validate()
     if (Object.keys(errs).length) { setErrors(errs); return }
+    if (hasConditions(prefs)) addPlant()
+    else setWarnNoPrefs(true)
+  }
+
+  async function addPlant() {
+    setWarnNoPrefs(false)
     setLoading(true)
     try {
       const plantRef = doc(collection(db, 'plants'))
@@ -220,12 +256,26 @@ function AddPlantModal({ zone, onClose }) {
       title="Add plant"
       size="lg"
       onClose={onClose}
-      busy={loading}
+      busy={loading || warnNoPrefs}
       actions={<>
         <button type="button" onClick={onClose} className="btn-text">Cancel</button>
         <button type="submit" form="add-plant-form" disabled={loading} className="btn-filled">{loading ? 'Adding…' : 'Add plant'}</button>
       </>}
     >
+      {warnNoPrefs && (
+        <Dialog
+          icon="warning"
+          title="No preferred conditions"
+          onClose={() => setWarnNoPrefs(false)}
+          actions={<>
+            <button type="button" onClick={addPlant} className="btn-text">Add anyway</button>
+            <button type="button" onClick={() => { setWarnNoPrefs(false); setShowPrefs(true) }} className="btn-filled">Set conditions</button>
+          </>}
+        >
+          Without a full min and max range for moisture, humidity or temperature, this plant can’t be checked against its
+          zone or scored in Analytics. Use Suggest to fill them in with AI, or enter them yourself.
+        </Dialog>
+      )}
       <form id="add-plant-form" onSubmit={handleSubmit} className="space-y-5 pt-1">
         {errors.submit && <p className="banner banner-error"><Icon name="error" />{errors.submit}</p>}
 
@@ -240,7 +290,7 @@ function AddPlantModal({ zone, onClose }) {
             <TextField
               label="Species *"
               value={species}
-              onChange={(e) => { setSpecies(e.target.value); setAiMeta(null); suggestSeq.current++; setAiLoading(false) }}
+              onChange={(e) => { setSpecies(e.target.value); resetSuggest() }}
               placeholder="e.g. basil"
               error={errors.species}
               autoFocus
@@ -254,9 +304,7 @@ function AddPlantModal({ zone, onClose }) {
                 <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={idLoading}
                   onChange={(e) => { const f = handlePhotoPick(e); if (f) identify(f) }} />
               </label>
-              <button type="button" onClick={() => suggestConditions()} disabled={aiLoading || species.trim().length < 3} className="btn-tonal btn-sm">
-                <Icon name="auto_awesome" />{aiLoading ? 'Thinking…' : 'Suggest'}
-              </button>
+              <SuggestButton species={species} aiLoading={aiLoading} onClick={() => suggest(species)} />
             </div>
             <p className="flex flex-wrap gap-x-3 -mt-1">
               <AiQuotaNote kind="identify" prefix="Identify: " className="!text-label-sm" />
@@ -357,18 +405,17 @@ function ConditionCard({ plant, zone }) {
 }
 
 /* ── Plant Detail Modal ──────────────────────────────────────────────── */
-function PlantDetailModal({ plant, zone, onClose }) {
+// Also opened from Analytics, for a plant with no preferred conditions.
+export function PlantDetailModal({ plant: initial, zone, onClose }) {
+  const [plant,   setPlant]   = useState(initial)  // as last saved
   const [name,    setName]    = useState(plant.plantName)
   const [species, setSpecies] = useState(plant.species)
   const [notes,   setNotes]   = useState(plant.notes ?? '')
-  const [prefs,   setPrefs]   = useState({
-    preferredMoistureMin:    plant.preferredMoistureMin    ?? null,
-    preferredMoistureMax:    plant.preferredMoistureMax    ?? null,
-    preferredHumidityMin:    plant.preferredHumidityMin    ?? null,
-    preferredHumidityMax:    plant.preferredHumidityMax    ?? null,
-    preferredTemperatureMin: plant.preferredTemperatureMin ?? null,
-    preferredTemperatureMax: plant.preferredTemperatureMax ?? null,
-    preferredLightCondition: plant.preferredLightCondition ?? null,
+  const [prefs,   setPrefs]   = useState(Object.fromEntries(PREF_KEYS.map((k) => [k, plant[k] ?? null])))
+  const { aiLoading, aiMeta, suggest, reset: resetSuggest } = usePlantSuggest(zone, (conditions, careNotes) => {
+    setPrefs((p) => ({ ...p, ...conditions }))
+    if (careNotes) setNotes((n) => n.trim() ? n : careNotes)  // never over the user's own notes
+    setSaved(false)
   })
   const [loading,        setLoading]        = useState(false)
   const [saved,          setSaved]          = useState(false)
@@ -403,12 +450,14 @@ function PlantDetailModal({ plant, zone, onClose }) {
     setLoading(true)
     setSaved(false)
     try {
-      await updateDoc(doc(db, 'plants', plant.id), {
+      const changes = {
         plantName: name.trim() || species.trim(),
         species:   species.trim(),
         notes:     notes.trim() || null,
         ...prefs,
-      })
+      }
+      await updateDoc(doc(db, 'plants', plant.id), changes)
+      setPlant({ ...plant, ...changes })
       setSaved(true)
     } finally {
       setLoading(false)
@@ -488,7 +537,17 @@ function PlantDetailModal({ plant, zone, onClose }) {
 
       <div className="space-y-4">
         <TextField label="Name" value={name} onChange={(e) => { setName(e.target.value); setSaved(false) }} />
-        <TextField label="Species" value={species} onChange={(e) => { setSpecies(e.target.value); setSaved(false) }} />
+        <div className="space-y-2">
+          <TextField label="Species" value={species} onChange={(e) => { setSpecies(e.target.value); setSaved(false); resetSuggest() }} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <SuggestButton species={species} aiLoading={aiLoading} onClick={() => suggest(species)} />
+            <AiQuotaNote kind="profile" className="!text-label-sm" />
+          </div>
+          <p className="text-body-sm text-on-surface-variant" role="status">
+            {suggestResult(aiMeta, notes === aiMeta?.careNotes) ?? 'AI fills in the preferred conditions for this species. '}
+            {aiMeta && aiMeta.source !== 'fallback' && 'Check the conditions below, then save.'}
+          </p>
+        </div>
 
         {zone && <ConditionCard plant={plant} zone={zone} />}
         <PlantDiagnosisCard plant={plant} />
