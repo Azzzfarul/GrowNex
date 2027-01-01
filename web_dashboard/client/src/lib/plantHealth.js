@@ -7,6 +7,10 @@
 
 import { sensorsOf } from './modules.js'
 
+// Whether a plant can be judged at all: at least one complete range. Light isn't scored.
+export const hasConditions = (p) => ['Moisture', 'Humidity', 'Temperature']
+  .some(m => p[`preferred${m}Min`] != null && p[`preferred${m}Max`] != null)
+
 export function compliancePercent(readings, field, min, max) {
   if (min == null || max == null) return null
   const valid = readings.filter(r => r[field] != null)
@@ -74,6 +78,8 @@ export function plantHealthSummary(h) {
 
 function plantHealthText(h) {
   if (h.score == null) {
+    const states = Object.values(h.metrics).map(m => m.state)
+    if (states.includes('no-range') && !states.includes('no-data')) return 'Set preferred conditions to get a score.'
     return Object.values(h.metrics).some(m => m.state === 'no-data')
       ? 'Waiting for readings.'
       : 'No readings for this plant yet.'

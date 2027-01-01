@@ -16,6 +16,7 @@ import '../../utils/plant_health.dart';
 import '../../theme.dart';
 import '../../widgets/ai_quota_note.dart';
 import '../../widgets/status_label.dart';
+import '../plants/plant_detail/plant_detail_screen.dart';
 import '../../utils/modules.dart';
 
 List<FlSpot> _toSpots(List<({String label, double? value})> entries) {
@@ -301,6 +302,36 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     _fetchData();
   }
 
+  Zone? _zoneOf(Plant p) => _zones.where((z) => z.id == p.zoneId).firstOrNull;
+
+  /// Opens a plant to set its conditions, then reads that one plant again. If it changed, the AI
+  /// analysis was made for the old plants, so it's dropped and a saved one looked for again.
+  Future<void> _openPlant(Plant p) async {
+    final zone = _zoneOf(p);
+    await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => PlantDetailScreen(plant: p, currentMoisture: zone?.latestMoisture, zone: zone)));
+    try {
+      final d = await _db.collection('plants').doc(p.id).get();
+      final now = d.exists ? Plant.fromMap(d.id, d.data()!) : null;
+      if (!mounted || '${now?.toMap()}' == '${p.toMap()}') return;
+      setState(() => _plants = [
+            for (final x in _plants)
+              if (x.id != p.id) x else ?now,
+          ]);
+      if (_loadingReadings) return;  // a full reload is already on its way
+      final seq = ++_fetchSeq;
+      setState(() {
+        _ai = null;
+        _aiError = null;
+        _aiLoading = false;
+        _applied = {};
+      });
+      _loadAiSummaries(seq, cacheOnly: true);
+    } catch (e) {
+      debugPrint('Plant reload failed: $e');
+    }
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
@@ -334,6 +365,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       return zMatch.isEmpty ? null : healthScoreForPlant(zMatch.first, p);
     }).whereType<int>().toList();
     final healthyCount = plantScores.where((s) => s >= 70).length;
+
+    final unset = _plants.where((p) => !hasConditions(p)).toList();  // left out of every score on this page
 
     // Zone-specific computations
     final score    = selectedZone != null ? zoneHealthScore(selectedZone, _plants) : null;
@@ -540,6 +573,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()),
             )
           else ...[
+            if (unset.isNotEmpty && !_loadingReadings) ...[
+              _SectionCard(
+                title: 'Plants without preferred conditions',
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text("These aren't scored or checked on this page. Open one to set its conditions, by hand or with AI.",
+                      style: TextStyle(color: cs.onSurfaceVariant)),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 4, children: [
+                    for (final p in unset)
+                      ActionChip(
+                        avatar: const Icon(Icons.local_florist_outlined, size: 18),
+                        label: Text(isAllZones ? '${p.plantName} · ${_zoneOf(p)?.zoneName ?? ''}' : p.plantName),
+                        onPressed: () => _openPlant(p),
+                      ),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 20),
+            ],
+
             if (notMeasured != null && monitored) ...[
               Text("$notMeasured. Change it in the device's settings.",
                   style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),

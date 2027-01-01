@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../models/plant_model.dart';
@@ -11,8 +10,10 @@ import '../../../services/firestore/zone_service.dart';
 import '../../../services/photo_service.dart';
 import '../../../utils/plant_health.dart';
 import '../../../theme.dart';
+import '../../../widgets/ai_quota_note.dart';
 import '../../../widgets/plant_diagnosis_card.dart';
 import '../../../widgets/status_label.dart';
+import '../plant_conditions_form.dart';
 
 class PlantDetailScreen extends StatefulWidget {
   final Plant plant;
@@ -25,17 +26,10 @@ class PlantDetailScreen extends StatefulWidget {
   State<PlantDetailScreen> createState() => _PlantDetailScreenState();
 }
 
-class _PlantDetailScreenState extends State<PlantDetailScreen> {
+class _PlantDetailScreenState extends State<PlantDetailScreen> with PlantConditionsForm {
+  late Plant _plant = widget.plant;  // as last saved
   late final TextEditingController _nameCtrl;
-  late final TextEditingController _speciesCtrl;
   late final TextEditingController _notesCtrl;
-  late final TextEditingController _moistureMinCtrl;
-  late final TextEditingController _moistureMaxCtrl;
-  late final TextEditingController _humidityMinCtrl;
-  late final TextEditingController _humidityMaxCtrl;
-  late final TextEditingController _tempMinCtrl;
-  late final TextEditingController _tempMaxCtrl;
-  String? _lightCondition;
   bool _loading = false;
   bool _photoBusy = false;
   late String? _photoUrl;
@@ -48,28 +42,22 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
     _photoUrl = p.photoUrl;
     _loadStats();
     _nameCtrl = TextEditingController(text: p.plantName);
-    _speciesCtrl = TextEditingController(text: p.species);
+    speciesCtrl.text = p.species;
     _notesCtrl = TextEditingController(text: p.notes);
-    _moistureMinCtrl = TextEditingController(text: p.preferredMoistureMin?.toString() ?? '');
-    _moistureMaxCtrl = TextEditingController(text: p.preferredMoistureMax?.toString() ?? '');
-    _humidityMinCtrl = TextEditingController(text: p.preferredHumidityMin?.toString() ?? '');
-    _humidityMaxCtrl = TextEditingController(text: p.preferredHumidityMax?.toString() ?? '');
-    _tempMinCtrl = TextEditingController(text: p.preferredTemperatureMin?.toString() ?? '');
-    _tempMaxCtrl = TextEditingController(text: p.preferredTemperatureMax?.toString() ?? '');
-    _lightCondition = p.preferredLightCondition;
+    moistureMinCtrl.text = p.preferredMoistureMin?.toString() ?? '';
+    moistureMaxCtrl.text = p.preferredMoistureMax?.toString() ?? '';
+    humidityMinCtrl.text = p.preferredHumidityMin?.toString() ?? '';
+    humidityMaxCtrl.text = p.preferredHumidityMax?.toString() ?? '';
+    tempMinCtrl.text = p.preferredTemperatureMin?.toString() ?? '';
+    tempMaxCtrl.text = p.preferredTemperatureMax?.toString() ?? '';
+    lightCondition = p.preferredLightCondition;
+    conditionsTile.expand();
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _speciesCtrl.dispose();
     _notesCtrl.dispose();
-    _moistureMinCtrl.dispose();
-    _moistureMaxCtrl.dispose();
-    _humidityMinCtrl.dispose();
-    _humidityMaxCtrl.dispose();
-    _tempMinCtrl.dispose();
-    _tempMaxCtrl.dispose();
     super.dispose();
   }
 
@@ -80,22 +68,23 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
         id: widget.plant.id,
         zoneId: widget.plant.zoneId,
         // Same fallback as add-plant (and the web): an empty name shows the species
-        plantName: _nameCtrl.text.trim().isEmpty ? _speciesCtrl.text.trim() : _nameCtrl.text.trim(),
-        species: _speciesCtrl.text.trim(),
+        plantName: _nameCtrl.text.trim().isEmpty ? speciesCtrl.text.trim() : _nameCtrl.text.trim(),
+        species: speciesCtrl.text.trim(),
         status: widget.plant.status,
-        preferredMoistureMin: double.tryParse(_moistureMinCtrl.text.trim()),
-        preferredMoistureMax: double.tryParse(_moistureMaxCtrl.text.trim()),
-        preferredHumidityMin: double.tryParse(_humidityMinCtrl.text.trim()),
-        preferredHumidityMax: double.tryParse(_humidityMaxCtrl.text.trim()),
-        preferredTemperatureMin: double.tryParse(_tempMinCtrl.text.trim()),
-        preferredTemperatureMax: double.tryParse(_tempMaxCtrl.text.trim()),
-        preferredLightCondition: _lightCondition,
+        preferredMoistureMin: double.tryParse(moistureMinCtrl.text.trim()),
+        preferredMoistureMax: double.tryParse(moistureMaxCtrl.text.trim()),
+        preferredHumidityMin: double.tryParse(humidityMinCtrl.text.trim()),
+        preferredHumidityMax: double.tryParse(humidityMaxCtrl.text.trim()),
+        preferredTemperatureMin: double.tryParse(tempMinCtrl.text.trim()),
+        preferredTemperatureMax: double.tryParse(tempMaxCtrl.text.trim()),
+        preferredLightCondition: lightCondition,
         notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
         photoUrl: _photoUrl,
         createdAt: widget.plant.createdAt,
       );
       await PlantService().updatePlant(updated);
       if (mounted) {
+        setState(() => _plant = updated);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Changes saved.')));
       }
     } catch (e) {
@@ -118,17 +107,6 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
     } catch (_) {
       if (mounted) setState(() => _stats = const []);
     }
-  }
-
-  bool _hasAnyCondition() {
-    final p = widget.plant;
-    return p.preferredMoistureMin != null ||
-        p.preferredMoistureMax != null ||
-        p.preferredHumidityMin != null ||
-        p.preferredHumidityMax != null ||
-        p.preferredTemperatureMin != null ||
-        p.preferredTemperatureMax != null ||
-        p.preferredLightCondition != null;
   }
 
   Future<void> _confirmDelete() async {
@@ -191,7 +169,17 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
           const SizedBox(height: 20),
           _buildField('Name', _nameCtrl),
           const SizedBox(height: 16),
-          _buildField('Species', _speciesCtrl),
+          _buildField('Species', speciesCtrl, onChanged: (_) => resetSuggestion()),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [suggestButton(_suggest), const AiQuotaNote('profile')],
+          ),
+          const SizedBox(height: 4),
+          suggestResult(
+                  notesAdded: _notesCtrl.text == aiCareNotes?.trim(), next: 'Check the conditions below, then save.') ??
+              captionLine('AI fills in the preferred conditions for this species.'),
           const SizedBox(height: 20),
           _buildSensorOverview(cs),
           const SizedBox(height: 20),
@@ -323,13 +311,18 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
     }
   }
 
-  Widget _buildField(String label, TextEditingController controller) {
+  // Care tips only go into empty notes, never over the user's own
+  Future<void> _suggest() => suggestConditions(widget.zone?.zoneType ?? 'indoor', saved: _plant, onCareNotes: (tips) {
+        if (_notesCtrl.text.trim().isEmpty) _notesCtrl.text = tips;
+      });
+
+  Widget _buildField(String label, TextEditingController controller, {ValueChanged<String>? onChanged}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
         const SizedBox(height: 8),
-        TextField(controller: controller, decoration: const InputDecoration(border: OutlineInputBorder())),
+        TextField(controller: controller, onChanged: onChanged, decoration: const InputDecoration(border: OutlineInputBorder())),
       ],
     );
   }
@@ -338,8 +331,8 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
     final app = AppColors.of(context);
     final tt = Theme.of(context).textTheme;
     final moisture = widget.currentMoisture;
-    final min = widget.plant.preferredMoistureMin;
-    final max = widget.plant.preferredMoistureMax;
+    final min = _plant.preferredMoistureMin;
+    final max = _plant.preferredMoistureMax;
 
     final hasRange = min != null && max != null;
     final hasData  = moisture != null;
@@ -423,84 +416,22 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
         child: ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
           childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-          initiallyExpanded: _hasAnyCondition(),
+          controller: conditionsTile,
           leading: Icon(Icons.tune, color: cs.primary),
           title: Text('Preferred growing conditions', style: tt.titleSmall),
           subtitle: Text('Used to compute ideal zone environment',
               style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
           children: [
-            _rangeRow('Moisture (%)', _moistureMinCtrl, _moistureMaxCtrl),
-            const SizedBox(height: 12),
-            _rangeRow('Humidity (%)', _humidityMinCtrl, _humidityMaxCtrl),
-            const SizedBox(height: 12),
-            _rangeRow('Temperature (°C)', _tempMinCtrl, _tempMaxCtrl),
-            const SizedBox(height: 12),
-            _lightDropdown(),
+            ...conditionFields(),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _rangeRow(String label, TextEditingController minCtrl, TextEditingController maxCtrl) {
-    final tt = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: tt.labelLarge),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(child: _numField('Min', minCtrl)),
-            const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–', style: TextStyle(fontWeight: FontWeight.w500))),
-            Expanded(child: _numField('Max', maxCtrl)),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _numField(String hint, TextEditingController ctrl) {
-    return TextField(
-      controller: ctrl,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
-      decoration: InputDecoration(
-        hintText: hint,
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      ),
-    );
-  }
-
-  Widget _lightDropdown() {
-    final tt = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Light condition', style: tt.labelLarge),
-        const SizedBox(height: 6),
-        DropdownButtonFormField<String?>(
-          initialValue: _lightCondition,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          ),
-          items: const [
-            DropdownMenuItem(value: null, child: Text('Not specified')),
-            DropdownMenuItem(value: 'low', child: Text('Low')),
-            DropdownMenuItem(value: 'medium', child: Text('Medium')),
-            DropdownMenuItem(value: 'high', child: Text('High')),
-          ],
-          onChanged: (v) => setState(() => _lightCondition = v),
-        ),
-      ],
     );
   }
 
   Widget _buildConditionCard(ColorScheme cs) {
     final tt = Theme.of(context).textTheme;
-    final h = plantHealth(widget.plant, widget.zone!, _stats!);
+    final h = plantHealth(_plant, widget.zone!, _stats!);
     final s = h.score;
     final (:bg, :fg) = scoreColors(context, s);
 

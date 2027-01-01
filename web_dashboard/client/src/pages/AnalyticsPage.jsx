@@ -18,7 +18,8 @@ import { useAuth } from '../context/AuthContext'
 import { withZone, canManageZone } from '../lib/admin'
 import { fetchAiSummary, aiFallbackMessage } from '../lib/aiSummary'
 import { fixRows, fixUpdate, settingsChanged } from '../lib/automationFix'
-import { compliancePercent, plantHealth, plantHealthSummary } from '../lib/plantHealth'
+import { compliancePercent, hasConditions, plantHealth, plantHealthSummary } from '../lib/plantHealth'
+import { PlantDetailModal } from './zones/PlantsTab'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer,
@@ -154,6 +155,7 @@ export default function AnalyticsPage() {
   const [fixing,          setFixing]          = useState(null)    // { index, advice, current } in the confirm dialog
   const [fixBusy,         setFixBusy]         = useState(false)
   const [fixError,        setFixError]        = useState(null)
+  const [editing,         setEditing]         = useState(null)  // a plant with no preferred conditions, opened to set them
   const [loadedFor,       setLoadedFor]       = useState(null)  // { zoneId, timeRange } of readings/plants
   // Bumped on every new selection; an AI answer for an older one is dropped (mobile: _fetchSeq).
   const loadSeq = useRef(0)
@@ -345,6 +347,22 @@ export default function AnalyticsPage() {
     }
   }
 
+  // Its details may have been saved (or the plant removed): read that one plant again. If it changed,
+  // the AI analysis was made for the old plants, so drop it and look for a saved one again.
+  async function closePlant() {
+    const { id, ...before } = editing
+    setEditing(null)
+    try {
+      const snap = await getDoc(doc(db, 'plants', id))
+      if (JSON.stringify(snap.data()) === JSON.stringify(before)) return
+      loadSeq.current++
+      setLoadedFor(l => l && { ...l })
+      setPlants(ps => ps.flatMap(p => p.id !== id ? [p] : snap.exists() ? [{ id, ...snap.data() }] : []))
+    } catch (e) {
+      console.error('Plant reload failed:', e)
+    }
+  }
+
   if (loadingZones) return <div><PageHeader title="Analytics" /><Loading /></div>
 
   const isAllZones   = selectedZoneId === 'all'
@@ -368,6 +386,8 @@ export default function AnalyticsPage() {
     return zone ? healthScoreForPlant(zone, p) : null
   }).filter(s => s != null)
   const healthyCount = plantScores.filter(s => s >= 70).length
+
+  const unset = plants.filter(p => !hasConditions(p))  // left out of every score on this page
 
   // Chart data
   const chartData     = buildChartData(readings, timeRange)
@@ -522,6 +542,21 @@ export default function AnalyticsPage() {
           )}
         </div>
 
+        {unset.length > 0 && !loadingReadings && (
+          <section className="card-outlined p-5">
+            <h3 className="card-title flex items-center gap-2"><Icon name="warning" size={20} className="text-warning" />Plants without preferred conditions</h3>
+            <p className="text-body-md text-on-surface-variant mt-1 mb-3">These aren't scored or checked on this page. Open one to set its conditions, by hand or with AI.</p>
+            <div className="flex flex-wrap gap-2">
+              {unset.map(p => (
+                <button key={p.id} onClick={() => setEditing(p)} className="chip">
+                  <Icon name="potted_plant" size={18} />{p.plantName}
+                  {isAllZones && <span className="text-on-surface-variant">· {zones.find(z => z.id === p.zoneId)?.zoneName}</span>}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {notMeasured && monitored && (
           <p className="flex items-center gap-2 text-body-md text-on-surface-variant">
             <Icon name="info" size={20} />{notMeasured}
@@ -588,6 +623,7 @@ export default function AnalyticsPage() {
         )}
       </div>
       )}
+      {editing && <PlantDetailModal plant={editing} zone={zones.find(z => z.id === editing.zoneId)} onClose={closePlant} />}
       {fixing && (
         <Dialog
           title="Apply this fix?"

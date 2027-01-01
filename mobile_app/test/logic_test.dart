@@ -223,6 +223,15 @@ void main() {
       expect(h.metrics['moisture']!.latest, 50);
     });
 
+    test('hasConditions needs one complete range; light alone is not enough', () {
+      expect(hasConditions(plant()), isFalse);
+      expect(hasConditions(plant(mMin: 40, tMax: 30, light: 'high')), isFalse);
+      expect(hasConditions(plant(mMin: 0, mMax: 60)), isTrue);  // 0 is a value
+      final h = plantHealth(plant(), zone(m: 50, temp: 25), [reading(now, moisture: 50, temperature: 25)]);
+      expect(h.score, isNull);
+      expect(plantHealthSummary(h), 'Set preferred conditions to get a score.');
+    });
+
     test('no readings means waiting', () {
       expect(plantHealthSummary(plantHealth(basil, zone(), [])), 'Waiting for readings.');
     });

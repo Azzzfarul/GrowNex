@@ -143,6 +143,7 @@ void main() {
     await tap(t, find.text('Suggest'));
     await t.pump(const Duration(seconds: 2));
     await tap(t, button('Add plant'));
+    await tap(t, find.text('Add anyway'));  // no conditions set: the app warns first
     await pumpUntil(t, find.text('Basil'));
 
     // ── Automation: a toggle must not wipe the saved schedule ──
@@ -222,6 +223,21 @@ void main() {
     await pumpUntil(t, find.byType(LineChart));
     await tap(t, find.text('Today'));
     await pumpUntil(t, find.byType(LineChart));
+
+    // ── Basil has no conditions: Analytics lists it, and setting them from there clears it ──
+    await tap(t, find.widgetWithText(ActionChip, 'Basil'));
+    await pumpUntil(t, button('Suggest'));
+    await type(t, field('Min'), '40');  // the first range is moisture
+    await type(t, field('Max'), '60');
+    await tap(t, button('Save changes'));
+    await waitFor(() async => (await db.collection('plants').where('zoneId', isEqualTo: zoneId).get())
+        .docs.single.data()['preferredMoistureMax'] == 60, 'conditions saved');
+    await t.pageBack();
+    await pumpUntil(t, navItem('Devices'));
+    await waitFor(() async {
+      await t.pump();
+      return find.text('Plants without preferred conditions').evaluate().isEmpty;
+    }, 'plant no longer listed');
 
     // ── Device rename survives live updates ──
     await tap(t, navItem('Devices'));

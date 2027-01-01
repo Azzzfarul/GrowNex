@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/plant_model.dart';
@@ -11,9 +10,11 @@ import '../../models/zone_model.dart';
 import '../../services/ai_summary_service.dart';
 import '../../services/firestore/plant_service.dart';
 import '../../services/photo_service.dart';
+import '../../utils/plant_health.dart';
 import '../../utils/zone_fit.dart';
 import '../../theme.dart';
 import '../../widgets/ai_quota_note.dart';
+import 'plant_conditions_form.dart';
 
 class AddPlantScreen extends StatefulWidget {
   final String zoneId;
@@ -29,32 +30,17 @@ class AddPlantScreen extends StatefulWidget {
   State<AddPlantScreen> createState() => _AddPlantScreenState();
 }
 
-class _AddPlantScreenState extends State<AddPlantScreen> {
+class _AddPlantScreenState extends State<AddPlantScreen> with PlantConditionsForm {
   final _formKey = GlobalKey<FormState>();
-  final _speciesCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
-  final _moistureMinCtrl = TextEditingController();
-  final _moistureMaxCtrl = TextEditingController();
-  final _humidityMinCtrl = TextEditingController();
-  final _humidityMaxCtrl = TextEditingController();
-  final _tempMinCtrl = TextEditingController();
-  final _tempMaxCtrl = TextEditingController();
-  String? _lightCondition;
   bool _loading = false;
 
-  bool _aiLoading = false;
-  String _aiSource = '';           // '' | 'ai' | 'cache' | 'fallback' | 'error'
-  String? _aiReason;               // why it fell back: 'limit' | 'disabled' | 'error'
-  String? _aiCommonName;
-  String _aiConfidence = 'high';
-  String? _aiCareNotes;
   Map<String, ({Zone zone, List<Plant> plants})> _zonesById = {};
   bool _hintDismissed = false;
   XFile? _photoFile;
   bool _idLoading = false;
   List<PlantMatch>? _idMatches;  // Pl@ntNet guesses for _photoFile; null = not asked yet
   String? _idError;
-  int _suggestSeq = 0;  // only the latest Suggest's answer is applied
 
   @override
   void initState() {
@@ -83,12 +69,12 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
 
   ZoneSuggestion? get _zoneHint {
     if (_hintDismissed || _zonesById.length < 2) return null;
-    if (_n(_tempMinCtrl) == null && _n(_moistureMinCtrl) == null) return null;
+    if (_n(tempMinCtrl) == null && _n(moistureMinCtrl) == null) return null;
     return zoneFitHint(
-      moistureMin: _n(_moistureMinCtrl), moistureMax: _n(_moistureMaxCtrl),
-      humidityMin: _n(_humidityMinCtrl), humidityMax: _n(_humidityMaxCtrl),
-      temperatureMin: _n(_tempMinCtrl), temperatureMax: _n(_tempMaxCtrl),
-      lightCondition: _lightCondition,
+      moistureMin: _n(moistureMinCtrl), moistureMax: _n(moistureMaxCtrl),
+      humidityMin: _n(humidityMinCtrl), humidityMax: _n(humidityMaxCtrl),
+      temperatureMin: _n(tempMinCtrl), temperatureMax: _n(tempMaxCtrl),
+      lightCondition: lightCondition,
       currentZoneId: widget.zoneId,
       zonesById: _zonesById,
     );
@@ -112,84 +98,43 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
   // A Pl@ntNet match fills in the species (and the nickname, if empty), then its conditions
   void _pickMatch(PlantMatch m) {
     setState(() {
-      _speciesCtrl.text = m.species;
+      speciesCtrl.text = m.species;
       if (_nameCtrl.text.trim().isEmpty && m.commonName != null) _nameCtrl.text = m.commonName!;
     });
-    _suggestConditions();
-  }
-
-  Future<void> _suggestConditions() async {
-    final species = _speciesCtrl.text.trim();
-    if (species.length < 3) return;
-    final seq = ++_suggestSeq;
-    setState(() { _aiLoading = true; _aiReason = null; });
-    try {
-      final res = await const AiSummaryService().fetchPlantProfile({
-        'species': species,
-        'zoneType': widget.zoneType,
-      });
-      final p = res.profile;
-      // A newer pick, Suggest or edit of the species replaced this one: its answer would
-      // save another plant's conditions under this species. Web: suggestSeq in PlantsTab.jsx.
-      if (!mounted || seq != _suggestSeq) return;
-      setState(() {
-        _aiSource = res.source;
-        _aiReason = res.reason;
-        if (p != null) {
-          void fill(TextEditingController c, dynamic v) { if (v is num) c.text = v.toString(); }
-          fill(_moistureMinCtrl, p['preferredMoistureMin']);
-          fill(_moistureMaxCtrl, p['preferredMoistureMax']);
-          fill(_humidityMinCtrl, p['preferredHumidityMin']);
-          fill(_humidityMaxCtrl, p['preferredHumidityMax']);
-          fill(_tempMinCtrl, p['preferredTemperatureMin']);
-          fill(_tempMaxCtrl, p['preferredTemperatureMax']);
-          final light = p['preferredLightCondition'];
-          if (light is String && ['low', 'medium', 'high'].contains(light)) _lightCondition = light;
-          _aiCommonName = p['commonName'] as String?;
-          _aiConfidence = (p['confidence'] as String?) ?? 'high';
-          _aiCareNotes = p['careNotes'] as String?;
-        }
-      });
-    } finally {
-      if (mounted && seq == _suggestSeq) setState(() => _aiLoading = false);
-    }
+    suggestConditions(widget.zoneType);
   }
 
   @override
   void dispose() {
-    _speciesCtrl.dispose();
     _nameCtrl.dispose();
-    _moistureMinCtrl.dispose();
-    _moistureMaxCtrl.dispose();
-    _humidityMinCtrl.dispose();
-    _humidityMaxCtrl.dispose();
-    _tempMinCtrl.dispose();
-    _tempMaxCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
+    Plant fromForm() => Plant(
+      id: PlantService().newPlantRef().id,
+      zoneId: widget.zoneId,
+      plantName: _nameCtrl.text.trim().isEmpty ? speciesCtrl.text.trim() : _nameCtrl.text.trim(),
+      species: speciesCtrl.text.trim(),
+      status: 'healthy',
+      preferredMoistureMin: double.tryParse(moistureMinCtrl.text.trim()),
+      preferredMoistureMax: double.tryParse(moistureMaxCtrl.text.trim()),
+      preferredHumidityMin: double.tryParse(humidityMinCtrl.text.trim()),
+      preferredHumidityMax: double.tryParse(humidityMaxCtrl.text.trim()),
+      preferredTemperatureMin: double.tryParse(tempMinCtrl.text.trim()),
+      preferredTemperatureMax: double.tryParse(tempMaxCtrl.text.trim()),
+      preferredLightCondition: lightCondition,
+      notes: (aiCareNotes != null && aiCareNotes!.trim().isNotEmpty) ? aiCareNotes!.trim() : null,
+      createdAt: DateTime.now(),
+    );
+    if (!hasConditions(fromForm()) && !await _confirmNoConditions()) return;
+    if (!mounted) return;
+    final plant = fromForm();  // read again: a Suggest may have answered behind the dialog
+
     setState(() => _loading = true);
     try {
-      final plantRef = PlantService().newPlantRef();
-      final plant = Plant(
-        id: plantRef.id,
-        zoneId: widget.zoneId,
-        plantName: _nameCtrl.text.trim().isEmpty ? _speciesCtrl.text.trim() : _nameCtrl.text.trim(),
-        species: _speciesCtrl.text.trim(),
-        status: 'healthy',
-        preferredMoistureMin: double.tryParse(_moistureMinCtrl.text.trim()),
-        preferredMoistureMax: double.tryParse(_moistureMaxCtrl.text.trim()),
-        preferredHumidityMin: double.tryParse(_humidityMinCtrl.text.trim()),
-        preferredHumidityMax: double.tryParse(_humidityMaxCtrl.text.trim()),
-        preferredTemperatureMin: double.tryParse(_tempMinCtrl.text.trim()),
-        preferredTemperatureMax: double.tryParse(_tempMaxCtrl.text.trim()),
-        preferredLightCondition: _lightCondition,
-        notes: (_aiCareNotes != null && _aiCareNotes!.trim().isNotEmpty) ? _aiCareNotes!.trim() : null,
-        createdAt: DateTime.now(),
-      );
       await PlantService().createPlantWithId(plant);
       if (_photoFile != null) {
         try {
@@ -214,6 +159,25 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
     }
   }
 
+  /// Warns before adding a plant nothing can judge. True to add it anyway.
+  Future<bool> _confirmNoConditions() async {
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded),
+        title: const Text('No preferred conditions'),
+        content: const Text('Without a full min and max range for moisture, humidity or temperature, this plant can’t be '
+            'checked against its zone or scored in Analytics. Use Suggest to fill them in with AI, or enter them yourself.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add anyway')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Set conditions')),
+        ],
+      ),
+    );
+    if (add == false && mounted) conditionsTile.expand();
+    return add ?? false;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -234,9 +198,9 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
             _buildPhotoPicker(),
             const SizedBox(height: 16),
             TextFormField(
-              controller: _speciesCtrl,
+              controller: speciesCtrl,
               decoration: const InputDecoration(labelText: 'Species', hintText: 'e.g. basil'),
-              onChanged: (_) => setState(() { _aiSource = ''; _aiReason = null; _aiCommonName = null; _suggestSeq++; _aiLoading = false; }),
+              onChanged: (_) => resetSuggestion(),
               validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter the plant species' : null,
             ),
             const SizedBox(height: 10),
@@ -252,13 +216,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
                       : const Icon(Icons.image_search),
                   label: Text(_idLoading ? 'Identifying…' : 'Identify from photo'),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: _aiLoading || _speciesCtrl.text.trim().length < 3 ? null : _suggestConditions,
-                  icon: _aiLoading
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.auto_awesome),
-                  label: const Text('Suggest'),
-                ),
+                suggestButton(() => suggestConditions(widget.zoneType)),
               ],
             ),
             const SizedBox(height: 4),
@@ -274,7 +232,7 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
                 children: [
                   for (final m in _idMatches!)
                     ChoiceChip(
-                      selected: _speciesCtrl.text.trim() == m.species,
+                      selected: speciesCtrl.text.trim() == m.species,
                       onSelected: (_) => _pickMatch(m),
                       label: Text('${m.commonName != null ? '${m.commonName} · ' : ''}${m.species} ${(m.score * 100).round()}%'),
                     ),
@@ -371,38 +329,20 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
     if (file != null && mounted) setState(() { _photoFile = file; _idMatches = null; _idError = null; });
   }
 
-  bool get _aiApplied => _aiSource == 'ai' || _aiSource == 'cache';
-
   // The one line under the species tools: the latest result, or how to use them.
   // Web: speciesHelper in AddPlantModal, pages/zones/PlantsTab.jsx.
   Widget _buildSpeciesCaption() {
-    final cs = Theme.of(context).colorScheme;
-    final app = AppColors.of(context);
-    final tt = Theme.of(context).textTheme;
-    Text line(String text, [Color? color]) => Text(text, style: tt.bodySmall?.copyWith(color: color ?? cs.onSurfaceVariant));
-    if (_aiReason == 'limit') return line('${aiFallbackMessage('limit')} Enter the conditions manually.', cs.error);
-    if (_aiSource == 'fallback' || _aiSource == 'error') {
-      return line('Couldn’t fetch suggestions. Enter the conditions manually.');
-    }
-    if (_aiApplied) {
-      return Wrap(
-        children: [
-          if (_aiCommonName != null && _aiCommonName!.trim().isNotEmpty)
-            Text('Interpreted as $_aiCommonName. ', style: tt.labelMedium?.copyWith(color: cs.onSurface)),
-          if (_aiConfidence == 'low') line('Low-confidence guess, so double-check these. ', app.warning),
-          if (_aiCareNotes != null && _aiCareNotes!.trim().isNotEmpty) line('Care tips added to Notes below.'),
-        ],
-      );
-    }
+    final suggested = suggestResult(notesAdded: true);
+    if (suggested != null) return suggested;
     final matches = _idMatches;
-    if (_idError != null) return line(_idError!, cs.error);
-    if (matches != null && matches.isEmpty) return line('No match. Try a closer, well-lit photo of a leaf or flower.');
+    if (_idError != null) return captionLine(_idError!, Theme.of(context).colorScheme.error);
+    if (matches != null && matches.isEmpty) return captionLine('No match. Try a closer, well-lit photo of a leaf or flower.');
     if (matches != null) {
       return matches.first.score < 0.3
-          ? line('Low confidence: pick only if one looks right.', app.warning)
-          : line('Pick the match that looks right.');
+          ? captionLine('Low confidence: pick only if one looks right.', AppColors.of(context).warning)
+          : captionLine('Pick the match that looks right.');
     }
-    return line('Type a name and tap Suggest, or let a photo name it.');
+    return captionLine('Type a name and tap Suggest, or let a photo name it.');
   }
 
   static const _hintReason = {
@@ -461,11 +401,11 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
           tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           leading: Icon(Icons.tune, color: cs.primary),
-          initiallyExpanded: _aiApplied,
+          controller: conditionsTile,
           title: Text('Preferred growing conditions', style: tt.titleSmall),
           subtitle: Text('Optional — helps compute ideal zone environment', style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
           children: [
-            if (_aiApplied) ...[
+            if (aiApplied) ...[
               Text(
                 'AI suggestion — adjust as needed. Different growth stages need different soil '
                 'moisture and feeding; revisit these as the plant matures.',
@@ -473,73 +413,10 @@ class _AddPlantScreenState extends State<AddPlantScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            _rangeRow('Moisture (%)', _moistureMinCtrl, _moistureMaxCtrl),
-            const SizedBox(height: 12),
-            _rangeRow('Humidity (%)', _humidityMinCtrl, _humidityMaxCtrl),
-            const SizedBox(height: 12),
-            _rangeRow('Temperature (°C)', _tempMinCtrl, _tempMaxCtrl),
-            const SizedBox(height: 12),
-            _lightDropdown(),
+            ...conditionFields(),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _rangeRow(String label, TextEditingController minCtrl, TextEditingController maxCtrl) {
-    final tt = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: tt.labelLarge),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(child: _numField('Min', minCtrl)),
-            const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('–', style: TextStyle(fontWeight: FontWeight.w500))),
-            Expanded(child: _numField('Max', maxCtrl)),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _numField(String hint, TextEditingController ctrl) {
-    return TextField(
-      controller: ctrl,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        hintText: hint,
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      ),
-    );
-  }
-
-  Widget _lightDropdown() {
-    final tt = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Light condition', style: tt.labelLarge),
-        const SizedBox(height: 6),
-        DropdownButtonFormField<String?>(
-          initialValue: _lightCondition,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          ),
-          items: const [
-            DropdownMenuItem(value: null, child: Text('Not specified')),
-            DropdownMenuItem(value: 'low', child: Text('Low')),
-            DropdownMenuItem(value: 'medium', child: Text('Medium')),
-            DropdownMenuItem(value: 'high', child: Text('High')),
-          ],
-          onChanged: (v) => setState(() => _lightCondition = v),
-        ),
-      ],
     );
   }
 }
