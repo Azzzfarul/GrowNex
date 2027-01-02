@@ -23,7 +23,7 @@ const lastAlertAt        = new Map()  // Map<zoneId, timestamp>
 const ALERT_COOLDOWN_MS  = 30 * 60 * 1000
 const incompleteSince    = new Map()  // Map<zoneId, ms>: first of the zone's current run of incomplete readings
 
-// An incomplete reading (a failed DHT11 read, a missing soil probe) keeps a worse previous status
+// An incomplete reading (a failed DHT22 read, a missing soil probe) keeps a worse previous status
 // (see computeZoneStatus), but only for this long: past it the zone is judged on the readings it
 // has, so a probe that stays missing doesn't freeze the zone's status.
 export const INCOMPLETE_KEEP_MS = 30 * 60 * 1000
@@ -138,7 +138,7 @@ async function handleSensors(deviceId, payload) {
 
   // History: one doc per UTC day, each hour's entry holding that hour's latest values, so 7 days of
   // charts cost 8 reads, not 168 (clients flatten it: zoneStats.js / ZoneService.getStats). The
-  // merge is deep, and a failed DHT11 read (null temperature/humidity) or a missing soil probe
+  // merge is deep, and a failed DHT22 read (null temperature/humidity) or a missing soil probe
   // (null moisture): leave them out so the hour keeps its last good ones and the charts get no
   // fake values. No raw per-reading docs: nothing read them.
   const stats = { ...sensorFields, timestamp: FieldValue.serverTimestamp() }
@@ -454,7 +454,7 @@ export function computeZoneStatus(sensorFields, plants, prevStatus, fitted = sen
 
   const { temperature, humidity, moisture } = sensorFields
   const issues = []
-  const missing = []  // metrics the plants have a range for but this reading lacks (e.g. a failed DHT11 read)
+  const missing = []  // metrics the plants have a range for but this reading lacks (e.g. a failed DHT22 read)
 
   const check = (val, min, max, label, unit, isFitted) => {
     if (!isFitted || min == null || max == null) return
@@ -475,7 +475,7 @@ export function computeZoneStatus(sensorFields, plants, prevStatus, fitted = sen
 
   if (!missing.length) return { ...result, incomplete: false }
   // An incomplete reading can't show the zone recovered: keep a worse previous status, so each
-  // missed DHT11 read doesn't flip it and re-alert. The summary says what's missing.
+  // missed DHT22 read doesn't flip it and re-alert. The summary says what's missing.
   const kept = (STATUS_RANK[prevStatus] ?? 0) > STATUS_RANK[result.status]
   return {
     status: kept ? prevStatus : result.status,

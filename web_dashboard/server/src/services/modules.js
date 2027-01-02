@@ -4,7 +4,7 @@
 // while hasLightingModule / hasFertilizerModule still default to absent.
 export const sensorsOf = d => ({
   moisture: d?.hasMoistureSensor !== false,
-  climate:  d?.hasClimateSensor  !== false,  // DHT11: temperature + humidity
+  climate:  d?.hasClimateSensor  !== false,  // DHT22: temperature + humidity
   light:    d?.hasLightSensor    !== false,
 })
 

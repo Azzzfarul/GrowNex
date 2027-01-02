@@ -33,8 +33,8 @@ const unsigned long REBOOT_AFTER_MS     = 10UL * 60000;   // offline this long �
 // ─── Sensors ──────────────────────────────────────────────────────────────────
 // Power the analog modules from 3.3V, not 5V: the ESP32 ADC pins take at most 3.3V.
 // Analog pins must be ADC1 (GPIO 32–39); ADC2 pins don't work while WiFi is on.
-#define DHT_PIN      4    // DHT11 data pin
-#define DHT_TYPE     DHT11
+#define DHT_PIN      4    // DHT22 data pin
+#define DHT_TYPE     DHT22
 #define LIGHT_PIN    35   // Light sensor (LDR) module AO pin
 // Capacitive soil moisture sensor v1.2 AOUT pin: the zone's one soil probe, shared by all its plants.
 #define MOISTURE_PIN 34
@@ -42,11 +42,8 @@ const unsigned long REBOOT_AFTER_MS     = 10UL * 60000;   // offline this long �
 // Calibrate these to your modules: read the raw values in the Serial Monitor
 // (soil: the probe in dry air vs. in a glass of water;
 //  light: covered vs. under the grow light).
-#define MOISTURE_DRY 2800
-#define MOISTURE_WET 1200
-// Raw soil readings this far outside the dry/wet calibration mean a missing or faulty probe
-// (an unplugged AOUT reads ~0 or ~4095): send null instead of a clamped 0 % / 100 %.
-#define MOISTURE_MARGIN 400
+#define MOISTURE_DRY 2578
+#define MOISTURE_WET 1101
 #define LIGHT_DARK   4095  // LDR modules read high in the dark
 #define LIGHT_BRIGHT 0
 
@@ -197,27 +194,22 @@ void publishSensors() {
   float temperature = dht.readTemperature();
   float humidity    = dht.readHumidity();
   // Still publish on a failed DHT read: soil moisture drives threshold watering.
-  if (isnan(temperature) || isnan(humidity)) Serial.println("[DHT11] read failed — sending null temp/humidity");
+  if (isnan(temperature) || isnan(humidity)) Serial.println("[DHT22] read failed — sending null temp/humidity");
 
   int rawLight   = readAdc(LIGHT_PIN);
   int lightLevel = toPercent(rawLight, LIGHT_DARK, LIGHT_BRIGHT);  // 0 = dark, 100 = bright
+  int rawSoil    = readAdc(MOISTURE_PIN);
+  int moisture   = toPercent(rawSoil, MOISTURE_DRY, MOISTURE_WET);  // 0 = dry, 100 = wet
 
   JsonDocument doc;
   doc["deviceId"] = DEVICE_ID;
   if (isnan(temperature)) doc["temperature"] = nullptr; else doc["temperature"] = temperature;
   if (isnan(humidity))    doc["humidity"]    = nullptr; else doc["humidity"]    = humidity;
-  doc["lightLevel"] = lightLevel;
-
-  int rawSoil = readAdc(MOISTURE_PIN);
-  int soilLo = min(MOISTURE_DRY, MOISTURE_WET) - MOISTURE_MARGIN;
-  int soilHi = max(MOISTURE_DRY, MOISTURE_WET) + MOISTURE_MARGIN;
-  bool soilOk = rawSoil >= soilLo && rawSoil <= soilHi;
-  int moisture = toPercent(rawSoil, MOISTURE_DRY, MOISTURE_WET);
-  if (soilOk) doc["soilMoisture"] = moisture; else doc["soilMoisture"] = nullptr;
-  if (!soilOk) Serial.printf("[SOIL] raw %d outside %d..%d — probe missing? sending null\n", rawSoil, soilLo, soilHi);
+  doc["lightLevel"]   = lightLevel;
+  doc["soilMoisture"] = moisture;
 
   Serial.printf("[MQTT] sensors → temp=%.1f°C  humid=%.1f%%  light=%d%% (raw %d)  soil=%d%% (raw %d)\n",
-                temperature, humidity, lightLevel, rawLight, soilOk ? moisture : -1, rawSoil);
+                temperature, humidity, lightLevel, rawLight, moisture, rawSoil);
 
   char buf[256];  // max payload ≈ 130 bytes, inside PubSubClient's default 256-byte packet
   serializeJson(doc, buf);

@@ -35,7 +35,7 @@ export const offForRemoved = (mods) =>
 // Zone (or device) → which sensors it has. Missing = fitted.
 export const sensorsOf = (z) => ({
   moisture: z?.hasMoistureSensor !== false,
-  climate:  z?.hasClimateSensor  !== false,  // DHT11: temperature + humidity
+  climate:  z?.hasClimateSensor  !== false,  // DHT22: temperature + humidity
   light:    z?.hasLightSensor    !== false,
 })
 export const hasIrrigation = (z) => z?.hasIrrigation !== false

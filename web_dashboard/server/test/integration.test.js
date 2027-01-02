@@ -258,7 +258,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     assert.equal((await notifs(users.alice.uid, 'threshold')).length, 1)
   })
 
-  test('a failed DHT11 read keeps the worse status and the hour’s last temperature', async () => {
+  test('a failed DHT22 read keeps the worse status and the hour’s last temperature', async () => {
     const before = await docData(`zones/${ids.zoneA}`)  // critical: temperature 35 + low moisture
     const syncedAt = (await docData('devices/ESP32-T1')).lastSync.toMillis()
     await sensors('ESP32-T1', { temperature: null, humidity: null, lightLevel: 0, soilMoisture: 62 })
@@ -662,7 +662,7 @@ describe('server against emulators', { skip: !EMULATED && 'run via npm run test:
     await sleep(1000)
     assert.equal(commands.length, before, `startup publishes nothing (got ${JSON.stringify(commands.slice(before))})`)
 
-    // A failed DHT11 read right after the restart keeps the stored status, not just the in-memory one
+    // A failed DHT22 read right after the restart keeps the stored status, not just the in-memory one
     await sensors('ESP32-T1', { temperature: null, humidity: null, lightLevel: 0, soilMoisture: 62 })
     await waitForLog(/sensor write → zone/)
     assert.equal((await docData(`zones/${ids.zoneA}`)).status, 'critical')

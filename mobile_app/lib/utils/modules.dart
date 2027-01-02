@@ -51,7 +51,7 @@ const allSensors = (moisture: true, climate: true, light: true);
 /// Zone (or device) doc → which sensors it has. Missing = fitted.
 Sensors sensorsOf(Map<String, dynamic>? z) => (
       moisture: z?['hasMoistureSensor'] != false,
-      climate: z?['hasClimateSensor'] != false, // DHT11: temperature + humidity
+      climate: z?['hasClimateSensor'] != false, // DHT22: temperature + humidity
       light: z?['hasLightSensor'] != false,
     );
 

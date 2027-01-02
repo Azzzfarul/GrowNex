@@ -355,7 +355,7 @@ test('computeZoneStatus grades against the averaged plant ranges', () => {
   assert.deepEqual(computeZoneStatus({ temperature: null, moisture: 50 }, zonePlants),
     { status: 'healthy', alertSummary: 'No temperature reading. The other conditions are within preferred range.', incomplete: true })
 
-  // ...and an incomplete reading can't improve on the previous status (a failed DHT11 read)
+  // ...and an incomplete reading can't improve on the previous status (a failed DHT22 read)
   assert.deepEqual(computeZoneStatus({ temperature: null, moisture: 50 }, zonePlants, 'attention'),
     { status: 'attention', alertSummary: 'No temperature reading, so the last status is kept. The other conditions are within preferred range.', incomplete: true })
   assert.deepEqual(computeZoneStatus({ temperature: null, moisture: 30 }, zonePlants, 'healthy'),  // can still worsen
