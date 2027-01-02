@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import verifyToken from '../middleware/verifyToken.js'
-import { aiEnabled, chatJson } from '../services/aiClient.js'
+import { aiEnabled, chatJson, MODEL } from '../services/aiClient.js'
 import {
   buildSummaryMessages, validateSummary, SUMMARY_V, pickFixFields,
   buildPlanMessages, validatePlan, fallbackPlan,
@@ -18,7 +18,6 @@ import { reserveAi, aiUsage } from '../services/aiQuota.js'
 
 const router = Router()
 const TTL_MS = parseInt(process.env.AI_CACHE_TTL_MS || '1800000')
-const MODEL  = process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini'
 
 // The zone, if `user` (the decoded token) is its owner, a member or an admin; else null.
 async function loadOwnedZone(db, zoneId, user) {
@@ -184,7 +183,7 @@ router.post('/plant-profile', verifyToken, async (req, res) => {
     const zoneType = req.body?.zoneType === 'outdoor' ? 'outdoor' : 'indoor'
     if (species.length < 2) return res.status(400).json({ error: 'species is required' })
 
-    const PROFILE_V = 4  // bump to invalidate cached profiles after a shape/prompt change
+    const PROFILE_V = 5  // bump to invalidate cached profiles after a shape/prompt change
     const slug = `${species}-${zoneType}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 200)
     const cacheRef = db.collection('aiPlantProfiles').doc(slug)
     const cached = await cacheRef.get()

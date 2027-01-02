@@ -110,7 +110,7 @@ function dominantLightCondition(plants) {
 // ── analytics summary ───────────────────────────────────────────────────────
 
 // Bump when the summary prompt or its output shape changes, so the aiCache entries are regenerated.
-export const SUMMARY_V = 3
+export const SUMMARY_V = 4
 
 // automation: { current: automationConfig|null, hasLight, hasFert, hasWater, sensors, zoneType }
 export function buildSummaryMessages(input) {
@@ -120,7 +120,7 @@ export function buildSummaryMessages(input) {
     "zone's current automation settings. Be detailed but brief: every statement gives the numbers behind it.",
     'Return STRICT JSON only (no markdown, no prose) matching exactly:',
     '{',
-    '  "overview": string,     // 2-3 sentences: the overall situation and the most important problem',
+    '  "overview": string,     // 2-3 sentences, <=380 chars: the overall situation and the most important problem',
     '  "temperature": string,  // <=200 chars: what the graph shows, with the average, low/high and when it left the preferred range',
     '  "humidity": string,     // <=200 chars, same',
     '  "light": string,        // <=200 chars; if the light series is flat or empty say "Light sensor data isn\'t available yet."',
@@ -266,7 +266,7 @@ export function buildPlanMessages({ plants, device, latest, current, zoneType })
     '    "fertilizingSchedule": string[],     // weekly times "DDD HH:MM" e.g. "MON 06:00", 0-3 entries',
     '    "fertilizingDuration": number|null   // seconds, 60-900',
     '  },',
-    '  "rationale": [ { "field": string, "text": string } ]  // one short reason per field you set',
+    '  "rationale": [ { "field": string, "text": string } ]  // one short reason (<=180 chars) per field you set, at most 6',
     '}',
     "Set the watering threshold a few points below the plants' lowest preferred minimum moisture.",
     'Without an irrigation module (hasIrrigationModule false) leave wateringSchedule empty: the threshold then only',

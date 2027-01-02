@@ -6,7 +6,13 @@
 import OpenAI from 'openai'
 
 const BASE_URL = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1'
-const MODEL    = process.env.OPENROUTER_MODEL    || 'openai/gpt-4o-mini'
+export const MODEL = process.env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-5.6'
+
+// Reasoning models think before they answer, and that counts towards max_tokens. Low effort keeps
+// them inside the timeout; the headroom (only a cap, billed if used) keeps the answer from being
+// cut off. Models that don't reason ignore both.
+const REASONING_EFFORT   = 'low'
+const REASONING_HEADROOM = 1500
 
 let client = null
 
@@ -29,6 +35,7 @@ function getClient() {
 
 // Runs one chat completion in JSON mode. Returns the parsed object plus what the API says it
 // actually ran (model, provider, token usage), which the vision evaluation records.
+// maxTokens: room for the answer itself; reasoning gets REASONING_HEADROOM on top.
 // images: data URLs, sent after the text. provider: pin one OpenRouter provider, no fallbacks.
 // Throws on transport error, empty content, or unparseable JSON.
 export async function chatJsonRaw({ system, user, maxTokens = 700, images = [], temperature = 0.3, model = MODEL, provider }) {
@@ -37,7 +44,8 @@ export async function chatJsonRaw({ system, user, maxTokens = 700, images = [], 
     : user
   const res = await getClient().chat.completions.create({
     model,
-    max_tokens: maxTokens,
+    max_tokens: maxTokens + REASONING_HEADROOM,
+    reasoning: { effort: REASONING_EFFORT },
     temperature,
     response_format: { type: 'json_object' },
     messages: [
