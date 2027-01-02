@@ -133,7 +133,7 @@ class AiSummaryService {
           },
           body: jsonEncode(payload),
         )
-        .timeout(const Duration(seconds: 25));
+        .timeout(const Duration(seconds: 50));  // the server gives the model 45 s
     if (res.statusCode != 200) return null;
     return jsonDecode(res.body) as Map<String, dynamic>;
   }

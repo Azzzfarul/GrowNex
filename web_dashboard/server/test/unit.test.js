@@ -1,6 +1,7 @@
 // Pure-logic tests. No network, no emulators: `npm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { initializeApp } from 'firebase-admin/app'
 import { validatePlan, fallbackPlan, validateSummary, validateFix, cleanSchedule, buildPlanMessages } from '../src/services/aiAnalytics.js'
 import { validatePlantProfile } from '../src/services/aiPlant.js'
@@ -600,4 +601,36 @@ test('validatePlan / fallbackPlan: no pump means no watering times, no probe mea
   assert.deepEqual(fallbackPlan(cacti, { hasLight: false, hasFert: false, sensors: noProbe }).wateringSchedule, ['SUN 07:00'])
   const nothing = fallbackPlan(plants, { hasLight: false, hasFert: false, hasWater: false, sensors: { moisture: false, climate: true, light: true } })
   assert.equal(nothing.autoWateringEnabled, false)
+})
+
+// ── AI client, against a local stand-in for OpenRouter ───────────────────────
+
+test('chatJson returns the JSON, names a cut-off answer, and never retries', async (t) => {
+  let reply, calls = 0
+  const server = createServer((req, res) => {
+    calls++
+    req.resume()
+    res.writeHead(reply.status ?? 200, { 'Content-Type': 'application/json' }).end(JSON.stringify(reply.body))
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${server.address().port}`
+  process.env.OPENROUTER_API_KEY = 'test'
+  // ?local: a fresh copy, as the base URL is read on load and the other imports already loaded it
+  const { chatJson } = await import('../src/services/aiClient.js?local')
+  const answer = (content, finish_reason) => ({ body: {
+    choices: [{ message: { content }, finish_reason }],
+    usage: { completion_tokens: 3700, completion_tokens_details: { reasoning_tokens: 3600 } },
+  } })
+
+  reply = answer('{"a":1}', 'stop')
+  assert.deepEqual(await chatJson({ system: 's', user: 'u' }), { a: 1 })
+  for (const content of ['{"a":{"b":1},"c', '']) {
+    reply = answer(content, 'length')
+    await assert.rejects(chatJson({ system: 's', user: 'u' }), /cut off at max_tokens \(3700 used, 3600 on reasoning\)/)
+  }
+  calls = 0
+  reply = { status: 500, body: {} }
+  await assert.rejects(chatJson({ system: 's', user: 'u' }))
+  assert.equal(calls, 1)
 })

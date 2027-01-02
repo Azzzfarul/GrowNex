@@ -53,7 +53,7 @@ class DiagnosisService {
             },
             body: jsonEncode({'plantId': plantId, 'diagnosisId': id}),
           )
-          .timeout(const Duration(seconds: 45));  // the model call alone may take 20 s, retried once
+          .timeout(const Duration(seconds: 50));  // the server gives the model 45 s
       if (res.statusCode == 400) return diagnosisError('image');  // the server removed the photo
       if (res.statusCode != 200) throw HttpException('plant-diagnosis → ${res.statusCode}');
       final body = jsonDecode(res.body) as Map<String, dynamic>;
