@@ -6,7 +6,7 @@
 // The same doc also counts a customer's support posts (used.support, routes/support.js), which
 // aiUsage leaves out.
 
-export const AI_LIMITS = { summary: 40, plan: 20, profile: 30, identify: 20, diagnosis: 30 }
+export const AI_LIMITS = { summary: 20, plan: 10, profile: 30, identify: 20, diagnosis: 30 }
 
 const today = () => new Date().toISOString().slice(0, 10)
 

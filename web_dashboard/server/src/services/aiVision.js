@@ -9,9 +9,9 @@ import { chatJsonRaw } from './aiClient.js'
 
 // Bump on ANY change to the prompts or class definitions: it is stored with every result and
 // printed in every evaluation report, so figures from different prompts are never mixed.
-export const VISION_PROMPT_V = '2'
+export const VISION_PROMPT_V = '3'
 
-const VISION_MODEL = process.env.OPENROUTER_VISION_MODEL || process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini'
+const VISION_MODEL = process.env.OPENROUTER_VISION_MODEL || process.env.OPENROUTER_MODEL || 'openai/gpt-6.1-terra'
 
 export const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024
 export const SEVERITIES = ['none', 'mild', 'moderate', 'severe']
@@ -129,14 +129,20 @@ export function buildDiagnosisMessages(context) {
     '- pest damage needs direct evidence: insects, holes, trails, stippling or webbing.',
     ...RULES,
     '- If the photo is too dark, blurred or far away to judge, use "unclear". If there is no living plant, use "not_plant".',
+    'Advice:',
+    '- Make it specific to this cause and, when given, this species: say what to do, how much and how often.',
+    '- When the confidence is below 0.7, make the first step a quick check that would confirm or rule out the cause',
+    '  (e.g. look under the leaves for mites, feel the soil 3 cm down).',
+    '- Prefer removing affected parts and changing watering, light or airflow before any spray. Leave out generic',
+    '  advice such as "monitor the plant". For a healthy plant, one short care tip is enough.',
     '{',
-    '  "observations": string[],  // 1-5 short statements of what is visibly there (colour, pattern, location on plant)',
+    '  "observations": string[],  // 1-5 short statements (<=150 chars each) of what is visibly there (colour, pattern, location on plant)',
     `  "condition": ${CONDITIONS.map(c => `"${c}"`).join('|')},`,
     '  "severity": "none"|"mild"|"moderate"|"severe",  // share of the plant affected: mild < 10%, moderate 10-40%, severe > 40%',
     '  "confidence": number,      // 0-1',
     '  "likelyCause": string,     // the most likely specific cause in a few words, e.g. "early blight", "nitrogen deficiency", "spider mites"; "" if none',
-    '  "advice": string[],        // 1-4 practical next steps for a home grower, most important first',
-    '  "summary": string          // one plain sentence for the grower',
+    '  "advice": string[],        // 1-4 next steps for a home grower (<=180 chars each), most important first',
+    '  "summary": string          // one plain sentence for the grower, <=180 chars',
     '}',
   ].join('\n')
   return { system, user: contextText(context, 'Diagnose the plant in this photo.') }

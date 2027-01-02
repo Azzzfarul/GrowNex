@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/ai_summary_service.dart';
 
-/// "12 of 40 left today" next to an AI button; kind: summary | plan | profile | identify | diagnosis.
+/// "12 of 20 left today" next to an AI button; kind: summary | plan | profile | identify | diagnosis.
 /// [prefix] names the feature when one line holds several (e.g. "Suggest: ").
 /// Loads today's counts the first time one is shown. Web: components/AiQuotaNote.jsx.
 class AiQuotaNote extends StatefulWidget {

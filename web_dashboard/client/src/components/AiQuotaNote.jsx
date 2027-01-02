@@ -1,6 +1,6 @@
 import { useAiUsage, aiLeft, aiResetTime } from '../lib/aiUsage'
 
-// "12 of 40 left today" next to an AI button; kind: summary | plan | profile | identify | diagnosis.
+// "12 of 20 left today" next to an AI button; kind: summary | plan | profile | identify | diagnosis.
 // prefix names the feature when one line holds several (e.g. "Suggest: ").
 export default function AiQuotaNote({ kind, prefix = '', className = '' }) {
   const usage = useAiUsage()
